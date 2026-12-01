@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { runTurn } from "@/lib/agent";
 import type { CompletionDelta, CompletionRequest } from "@/lib/lmstudio";
 import { createSkill } from "@/lib/skill-store";
-import { createSession, deleteSession, getSession, insertMessage, listMessages, listSessions, sessionMarkdown } from "@/lib/sessions";
+import { createSession, createTripPlan, deleteSession, getSession, insertMessage, listMessages, listSessions, sessionMarkdown } from "@/lib/sessions";
+import { readTripArea } from "@/lib/travel-store";
 import { makeHome } from "@/lib/test-home";
 import type { AgentEvent } from "@/lib/types";
 
@@ -64,6 +65,45 @@ describe("agent loop", () => {
     expect(titleIndex).toBeGreaterThan(answerIndex);
     expect(titleIndex).toBeLessThan(doneIndex);
     expect(events[titleIndex]).toMatchObject({ type: "title", title: "Planning a three-week Japan itinerary" });
+  });
+
+  it("asks the model once for the trip area, then keeps that area", async () => {
+    const session = createTripPlan();
+    const systems: string[] = [];
+    const complete = async function* (request: CompletionRequest) {
+      const system = String(request.messages[0]?.content ?? "");
+      systems.push(system);
+      if (system.startsWith("Create a concise")) {
+        yield { type: "text" as const, text: "Central Europe" };
+        yield { type: "finish" as const, reason: "stop" as const };
+        return;
+      }
+      if (system.startsWith("Name the geographic area")) {
+        yield { type: "text" as const, text: "central EU" };
+        yield { type: "finish" as const, reason: "stop" as const };
+        return;
+      }
+      yield { type: "text" as const, text: "Start in Prague." };
+      yield { type: "finish" as const, reason: "stop" as const };
+    };
+
+    await runTurn({
+      sessionId: session.id,
+      content: "Plan a trip through central Europe.",
+      emit: () => undefined,
+      complete,
+    });
+    expect(readTripArea(session.id)).toBe("central EU");
+    expect(systems.filter((system) => system.startsWith("Name the geographic area"))).toHaveLength(1);
+
+    await runTurn({
+      sessionId: session.id,
+      content: "Add a day in Vienna.",
+      emit: () => undefined,
+      complete,
+    });
+    expect(systems.filter((system) => system.startsWith("Name the geographic area"))).toHaveLength(1);
+    expect(readTripArea(session.id)).toBe("central EU");
   });
 
   it("falls back to the first message when naming fails after the answer", async () => {

@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { relativeStamp } from "@/lib/format";
-import type { SessionSummary } from "@/lib/types";
+import type { ChatFolder, SessionSummary } from "@/lib/types";
 import { cn } from "cn";
 
 function TravelSessionList({
@@ -30,12 +30,24 @@ function TravelSessionList({
   now,
   tripQuery,
   onOpen,
+  editingId,
+  titleDraft,
+  onTitleDraft,
+  onBeginRename,
+  onSaveTitle,
+  onCancelRename,
 }: {
   sessions: SessionSummary[];
   pathname: string;
   now: number | null;
   tripQuery: string | null;
   onOpen: (id: string) => void;
+  editingId: string | null;
+  titleDraft: string;
+  onTitleDraft: (value: string) => void;
+  onBeginRename: (session: SessionSummary) => void;
+  onSaveTitle: (id: string, explicit?: string) => void;
+  onCancelRename: () => void;
 }) {
   const opened = tripQuery || [...sessions].sort((a, b) => a.createdAt - b.createdAt)[0]?.id;
   return (
@@ -44,18 +56,53 @@ function TravelSessionList({
         const active = pathname === "/travel" && session.id === opened;
         return (
           <li key={session.id}>
-            <button
-              type="button"
-              onClick={() => onOpen(session.id)}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "block w-full truncate rounded-lg py-1.5 pr-2 pl-7 text-left text-sm",
-                active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/60",
-              )}
-            >
-              {session.title}
-              <span className="mt-0.5 block text-[11px] text-muted-foreground">{relativeStamp(session.updatedAt, now)}</span>
-            </button>
+            {editingId === session.id ? (
+              <form
+                className="pl-7"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  onSaveTitle(session.id);
+                }}
+              >
+                <Input
+                  aria-label="Trip title"
+                  value={titleDraft}
+                  autoFocus
+                  onChange={(event) => onTitleDraft(event.target.value)}
+                  onBlur={(event) => onSaveTitle(session.id, event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") onCancelRename();
+                  }}
+                />
+              </form>
+            ) : (
+              <div
+                className={cn(
+                  "group flex items-center rounded-lg pr-1 pl-5",
+                  active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/60",
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpen(session.id)}
+                  aria-current={active ? "page" : undefined}
+                  className="min-w-0 flex-1 py-1.5 text-left"
+                >
+                  <span className="block truncate text-sm">{session.title}</span>
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground">{relativeStamp(session.updatedAt, now)}</span>
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                  aria-label={`Rename ${session.title}`}
+                  onClick={() => onBeginRename(session)}
+                >
+                  <Pencil />
+                </Button>
+              </div>
+            )}
           </li>
         );
       })}
@@ -110,6 +157,14 @@ export function Sidebar({
   const [archivedSessions, setArchivedSessions] = useState<SessionSummary[]>([]);
   const [travelSessions, setTravelSessions] = useState<SessionSummary[]>([]);
   const [travelOpen, setTravelOpen] = useState(true);
+  const [folders, setFolders] = useState<ChatFolder[]>([]);
+  const [openFolderIds, setOpenFolderIds] = useState<string[]>([]);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
+  const [folderNameDraft, setFolderNameDraft] = useState("");
+  const [moveMenuId, setMoveMenuId] = useState<string | null>(null);
+  const [pendingFolder, setPendingFolder] = useState<ChatFolder | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const runningKey = useSyncExternalStore(subscribeRunning, runningSessionKey, () => "");
   const stillThinking = (id: string) => runningKey.split("\n").includes(id);
@@ -176,8 +231,8 @@ export function Sidebar({
     }
   }
 
-  async function saveTitle(id: string) {
-    const title = titleDraft.trim();
+  async function saveTitle(id: string, explicit?: string) {
+    const title = (explicit ?? titleDraft).trim();
     setEditingId(null);
     if (!title) return;
     try {
@@ -242,6 +297,19 @@ export function Sidebar({
     return () => ac.abort();
   }, [sessions, pathname]);
 
+  useEffect(() => {
+    const ac = new AbortController();
+    void (async () => {
+      try {
+        const data = await readJson<{ folders: ChatFolder[] }>(await fetch("/api/folders", { signal: ac.signal }));
+        if (!ac.signal.aborted) setFolders(data.folders);
+      } catch {
+        if (!ac.signal.aborted) setFolders([]);
+      }
+    })();
+    return () => ac.abort();
+  }, [sessions]);
+
   async function moveToTravel(id: string) {
     setActionError(null);
     setBusy(true);
@@ -259,6 +327,81 @@ export function Sidebar({
       router.push(`/travel?trip=${encodeURIComponent(id)}`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not move that chat into Travel.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createFolder(explicit?: string) {
+    const name = (explicit ?? newFolderName).trim();
+    if (!name) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const data = await readJson<{ folder: ChatFolder }>(
+        await fetch("/api/folders", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name }),
+        }),
+      );
+      setFolders((current) => [data.folder, ...current.filter((folder) => folder.id !== data.folder.id)]);
+      setOpenFolderIds((current) => (current.includes(data.folder.id) ? current : [data.folder.id, ...current]));
+      setCreatingFolder(false);
+      setNewFolderName("");
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not create that folder.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveFolderName(id: string) {
+    const name = folderNameDraft.trim();
+    setEditingFolderId(null);
+    if (!name) return;
+    try {
+      const data = await readJson<{ folder: ChatFolder }>(
+        await fetch(`/api/folders/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name }),
+        }),
+      );
+      setFolders((current) => current.map((folder) => (folder.id === id ? data.folder : folder)));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not rename that folder.");
+    }
+  }
+
+  async function moveToFolder(id: string, folderId: string | null) {
+    setMoveMenuId(null);
+    setActionError(null);
+    try {
+      await readJson(
+        await fetch(`/api/sessions/${id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ folderId }),
+        }),
+      );
+      if (folderId) setOpenFolderIds((current) => (current.includes(folderId) ? current : [folderId, ...current]));
+      await refreshSessions();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not move that chat.");
+    }
+  }
+
+  async function confirmDeleteFolder() {
+    if (!pendingFolder) return;
+    setBusy(true);
+    try {
+      await readJson(await fetch(`/api/folders/${encodeURIComponent(pendingFolder.id)}`, { method: "DELETE" }));
+      setFolders((current) => current.filter((folder) => folder.id !== pendingFolder.id));
+      setPendingFolder(null);
+      await refreshSessions();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not delete that folder.");
     } finally {
       setBusy(false);
     }
@@ -320,6 +463,170 @@ export function Sidebar({
       : health?.error
         ? "Unreachable"
         : "Not checked";
+  const searching = Boolean(query.trim());
+  const unfiled = searching ? visible : visible.filter((session) => !session.folderId);
+  const tripRename = {
+    editingId,
+    titleDraft,
+    onTitleDraft: setTitleDraft,
+    onBeginRename: (session: SessionSummary) => {
+      setEditingId(session.id);
+      setTitleDraft(session.title);
+    },
+    onSaveTitle: (id: string, explicit?: string) => void saveTitle(id, explicit),
+    onCancelRename: () => setEditingId(null),
+  };
+
+  function chatRow(session: SessionSummary) {
+    const active = session.id === activeSessionId && pathname === "/";
+    return (
+      <li key={session.id} className="relative">
+        {editingId === session.id ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveTitle(session.id);
+            }}
+          >
+            <Input
+              aria-label="Session title"
+              value={titleDraft}
+              autoFocus
+              onChange={(event) => setTitleDraft(event.target.value)}
+              onBlur={(event) => void saveTitle(session.id, event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setEditingId(null);
+              }}
+            />
+          </form>
+        ) : (
+          <div
+            className={cn(
+              "group flex items-center gap-1 rounded-lg pr-1",
+              active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/60",
+            )}
+          >
+            <button
+              type="button"
+              onClick={() => selectSession(session.id)}
+              aria-current={active ? "page" : undefined}
+              className="min-w-0 flex-1 px-2 py-2 text-left"
+            >
+              <span className="flex items-center gap-1.5 truncate text-sm">
+                {stillThinking(session.id) ? <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden /> : null}
+                <span className="truncate">
+                  {session.pinned ? "★ " : ""}
+                  {session.title}
+                  {session.archived ? " · archived" : ""}
+                  {stillThinking(session.id) ? <span className="sr-only">, still thinking</span> : null}
+                </span>
+              </span>
+              <span className="block text-[11px] text-muted-foreground">
+                {relativeStamp(session.updatedAt, now)}
+                {session.compacted ? " · compacted" : ""}
+              </span>
+            </button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className={cn("opacity-100 md:opacity-0 md:group-hover:opacity-100", session.pinned && "opacity-100")}
+              aria-label={session.pinned ? `Unpin ${session.title}` : `Pin ${session.title}`}
+              onClick={() => void patchSession(session.id, { pinned: !session.pinned }).catch((err) => setActionError(err.message))}
+            >
+              <Star className={session.pinned ? "fill-current" : ""} />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
+              aria-label={`Rename ${session.title}`}
+              onClick={() => {
+                setMoveMenuId(null);
+                setEditingId(session.id);
+                setTitleDraft(session.title);
+              }}
+            >
+              <Pencil />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
+              aria-expanded={moveMenuId === session.id}
+              aria-label={`Move ${session.title} to a folder`}
+              onClick={() => setMoveMenuId((current) => (current === session.id ? null : session.id))}
+            >
+              <Folder />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
+              aria-label={`Move ${session.title} to Travel`}
+              onClick={() => void moveToTravel(session.id)}
+            >
+              <FolderInput />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
+              aria-label={session.archived ? `Unarchive ${session.title}` : `Archive ${session.title}`}
+              onClick={() =>
+                void patchSession(session.id, { archived: !session.archived }).catch((err) =>
+                  setActionError(err instanceof Error ? err.message : "Could not archive the session."),
+                )
+              }
+            >
+              <Archive />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
+              aria-label={`Delete ${session.title}`}
+              onClick={() => setPendingDelete(session)}
+            >
+              <Trash2 />
+            </Button>
+          </div>
+        )}
+        {moveMenuId === session.id ? (
+          <div className="absolute top-full right-1 z-20 mt-1 w-44 rounded-lg border border-border bg-popover p-1 shadow-md">
+            {session.folderId ? (
+              <button
+                type="button"
+                className="block w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-sidebar-accent/60"
+                onClick={() => void moveToFolder(session.id, null)}
+              >
+                Out of folder
+              </button>
+            ) : null}
+            {folders.length === 0 ? (
+              <p className="px-2 py-1.5 text-xs text-muted-foreground">Create a folder first.</p>
+            ) : (
+              folders.map((folder) => (
+                <button
+                  key={folder.id}
+                  type="button"
+                  className="block w-full truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-sidebar-accent/60"
+                  onClick={() => void moveToFolder(session.id, folder.id)}
+                >
+                  {folder.name}
+                </button>
+              ))
+            )}
+          </div>
+        ) : null}
+      </li>
+    );
+  }
 
   return (
     <aside
@@ -476,6 +783,7 @@ export function Sidebar({
                         now={now}
                         tripQuery={null}
                         onOpen={(id) => selectSession(id, "/travel")}
+                        {...tripRename}
                       />
                     }
                   >
@@ -484,135 +792,137 @@ export function Sidebar({
                       pathname={pathname}
                       now={now}
                       onOpen={(id, tripQuery) => selectSession(id, "/travel", tripQuery)}
+                      {...tripRename}
                     />
                   </Suspense>
                   )}
                 </>
               ) : null}
             </div>
-            {query.trim() && matches === null ? (
-          <p className="px-2 py-3 text-sm text-muted-foreground">Searching…</p>
-        ) : visible.length === 0 ? (
-          <p className="px-2 py-3 text-sm text-muted-foreground">
-            {query.trim() ? "No sessions match that search." : "No sessions yet. Start one and the transcript stays on this machine."}
-          </p>
-        ) : (
-          <ul className="space-y-0.5">
-            {visible.map((session) => {
-              const active = session.id === activeSessionId && pathname === "/";
-              return (
-                <li key={session.id}>
-                  {editingId === session.id ? (
-                    <form
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        void saveTitle(session.id);
-                      }}
-                    >
-                      <Input
-                        aria-label="Session title"
-                        value={titleDraft}
-                        autoFocus
-                        onChange={(event) => setTitleDraft(event.target.value)}
-                        onBlur={() => void saveTitle(session.id)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Escape") setEditingId(null);
-                        }}
-                      />
-                    </form>
-                  ) : (
-                    <div
-                      className={cn(
-                        "group flex items-center gap-1 rounded-lg pr-1",
-                        active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/60",
-                      )}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => selectSession(session.id)}
-                        aria-current={active ? "page" : undefined}
-                        className="min-w-0 flex-1 px-2 py-2 text-left"
-                      >
-                        <span className="flex items-center gap-1.5 truncate text-sm">
-                          {stillThinking(session.id) ? (
-                            <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
-                          ) : null}
-                          <span className="truncate">
-                            {session.pinned ? "★ " : ""}
-                            {session.title}
-                            {session.archived ? " · archived" : ""}
-                            {stillThinking(session.id) ? <span className="sr-only">, still thinking</span> : null}
-                          </span>
-                        </span>
-                        <span className="block text-[11px] text-muted-foreground">
-                          {relativeStamp(session.updatedAt, now)}
-                          {session.compacted ? " · compacted" : ""}
-                        </span>
-                      </button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className={cn("opacity-100 md:opacity-0 md:group-hover:opacity-100", session.pinned && "opacity-100")}
-                        aria-label={session.pinned ? `Unpin ${session.title}` : `Pin ${session.title}`}
-                        onClick={() => void patchSession(session.id, { pinned: !session.pinned }).catch((err) => setActionError(err.message))}
-                      >
-                        <Star className={session.pinned ? "fill-current" : ""} />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
-                        aria-label={`Rename ${session.title}`}
-                        onClick={() => {
-                          setEditingId(session.id);
-                          setTitleDraft(session.title);
-                        }}
-                      >
-                        <Pencil />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
-                        aria-label={`Move ${session.title} to Travel`}
-                        onClick={() => void moveToTravel(session.id)}
-                      >
-                        <FolderInput />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
-                        aria-label={session.archived ? `Unarchive ${session.title}` : `Archive ${session.title}`}
-                        onClick={() =>
-                          void patchSession(session.id, { archived: !session.archived }).catch((err) =>
-                            setActionError(err instanceof Error ? err.message : "Could not archive the session."),
-                          )
+            {searching ? null : (
+              <div className="mb-2">
+                {creatingFolder ? (
+                  <form
+                    className="px-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const field = event.currentTarget.elements.namedItem("folderName");
+                      void createFolder(field instanceof HTMLInputElement ? field.value : newFolderName);
+                    }}
+                  >
+                    <Input
+                      name="folderName"
+                      aria-label="Folder name"
+                      placeholder="Folder name"
+                      value={newFolderName}
+                      autoFocus
+                      onChange={(event) => setNewFolderName(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          setCreatingFolder(false);
+                          setNewFolderName("");
                         }
-                      >
-                        <Archive />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
-                        aria-label={`Delete ${session.title}`}
-                        onClick={() => setPendingDelete(session)}
-                      >
-                        <Trash2 />
-                      </Button>
+                      }}
+                    />
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-1.5 rounded-lg px-2 py-2 text-left text-sm hover:bg-sidebar-accent/60"
+                    onClick={() => setCreatingFolder(true)}
+                  >
+                    <Plus className="size-3.5" />
+                    New folder
+                  </button>
+                )}
+                {folders.map((folder) => {
+                  const open = openFolderIds.includes(folder.id);
+                  const chats = visible.filter((session) => session.folderId === folder.id);
+                  return (
+                    <div key={folder.id}>
+                      {editingFolderId === folder.id ? (
+                        <form
+                          className="px-2"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void saveFolderName(folder.id);
+                          }}
+                        >
+                          <Input
+                            aria-label="Folder name"
+                            value={folderNameDraft}
+                            autoFocus
+                            onChange={(event) => setFolderNameDraft(event.target.value)}
+                            onBlur={() => void saveFolderName(folder.id)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape") setEditingFolderId(null);
+                            }}
+                          />
+                        </form>
+                      ) : (
+                        <div className="group flex items-center rounded-lg pr-1 hover:bg-sidebar-accent/60">
+                          <button
+                            type="button"
+                            className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-2 text-left text-sm"
+                            aria-expanded={open}
+                            onClick={() =>
+                              setOpenFolderIds((current) =>
+                                open ? current.filter((id) => id !== folder.id) : [folder.id, ...current],
+                              )
+                            }
+                          >
+                            <ChevronRight className={cn("size-3.5", open && "rotate-90")} />
+                            <Folder className="size-4" />
+                            <span className="truncate">{folder.name}</span>
+                          </button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                            aria-label={`Rename ${folder.name}`}
+                            onClick={() => {
+                              setEditingFolderId(folder.id);
+                              setFolderNameDraft(folder.name);
+                            }}
+                          >
+                            <Pencil />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                            aria-label={`Delete ${folder.name}`}
+                            onClick={() => setPendingFolder(folder)}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </div>
+                      )}
+                      {open ? (
+                        chats.length === 0 ? (
+                          <p className="px-7 py-1 text-xs text-muted-foreground">No chats in this folder.</p>
+                        ) : (
+                          <ul className="space-y-0.5 pl-4">{chats.map(chatRow)}</ul>
+                        )
+                      ) : null}
                     </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                  );
+                })}
+              </div>
             )}
+            {searching && matches === null ? (
+          <p className="px-2 py-3 text-sm text-muted-foreground">Searching…</p>
+        ) : searching && visible.length === 0 ? (
+          <p className="px-2 py-3 text-sm text-muted-foreground">No sessions match that search.</p>
+        ) : !searching && folders.length === 0 && unfiled.length === 0 ? (
+          <p className="px-2 py-3 text-sm text-muted-foreground">
+            No sessions yet. Start one and the transcript stays on this machine.
+          </p>
+        ) : unfiled.length > 0 ? (
+          <ul className="space-y-0.5">{unfiled.map(chatRow)}</ul>
+            ) : null}
           </>
         )}
         {actionError ? <p className="px-2 pt-2 text-xs text-destructive">{actionError}</p> : null}
@@ -689,6 +999,26 @@ export function Sidebar({
           </span>
         </p>
       </div>
+      <Dialog open={pendingFolder !== null} onOpenChange={(open) => !open && setPendingFolder(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this folder?</DialogTitle>
+            <DialogDescription>
+              {pendingFolder
+                ? `“${pendingFolder.name}” is removed. The chats inside it stay in the list.`
+                : "The folder is removed. The chats stay in the list."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setPendingFolder(null)}>
+              Cancel
+            </Button>
+            <Button type="button" variant="destructive" disabled={busy} onClick={() => void confirmDeleteFolder()}>
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={pendingDelete !== null} onOpenChange={(open) => !open && setPendingDelete(null)}>
         <DialogContent>
           <DialogHeader>

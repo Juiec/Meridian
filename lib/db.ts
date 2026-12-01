@@ -23,8 +23,15 @@ CREATE TABLE IF NOT EXISTS sessions (
   chat_mode TEXT NOT NULL DEFAULT 'agent',
   parent_id TEXT,
   project_id TEXT,
+  folder_id TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chat_folders (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -92,6 +99,9 @@ function migrate(database: DatabaseSync) {
   }
   if (sessions.size > 0 && !sessions.has("project_id")) {
     database.exec("ALTER TABLE sessions ADD COLUMN project_id TEXT");
+  }
+  if (sessions.size > 0 && !sessions.has("folder_id")) {
+    database.exec("ALTER TABLE sessions ADD COLUMN folder_id TEXT");
   }
   database.exec("CREATE INDEX IF NOT EXISTS sessions_parent ON sessions(parent_id)");
   if (sessions.size > 0) {

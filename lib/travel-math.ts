@@ -139,6 +139,115 @@ export function hopByAir(from: TripPlace, to: TripPlace): boolean {
   return AIR_HOP.test(from.name) || AIR_HOP.test(to.name);
 }
 
+export function isHongKongPlace(place: { name: string }): boolean {
+  return /^\s*hong\s*kong\b/i.test(place.name);
+}
+
+/** Compass bearing in degrees, clockwise from north. */
+export function bearingDegrees(from: { lat: number; lng: number }, to: { lat: number; lng: number }): number {
+  const fromLat = (from.lat * Math.PI) / 180;
+  const toLat = (to.lat * Math.PI) / 180;
+  const deltaLng = ((to.lng - from.lng) * Math.PI) / 180;
+  const y = Math.sin(deltaLng) * Math.cos(toLat);
+  const x = Math.cos(fromLat) * Math.sin(toLat) - Math.sin(fromLat) * Math.cos(toLat) * Math.cos(deltaLng);
+  return (Math.atan2(y, x) * 180) / Math.PI;
+}
+
+export type RouteMapPoint = {
+  id: string;
+  name: string;
+  kind: TripPlace["kind"];
+  /** 0–1 inside a 16:9 frame. Origin is the bottom-left. */
+  x: number;
+  y: number;
+};
+
+export type RouteMapSegment = {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  air: boolean;
+};
+
+export type RouteMap = {
+  points: RouteMapPoint[];
+  segments: RouteMapSegment[];
+  omittedHongKong: boolean;
+};
+
+function mercatorY(lat: number): number {
+  const clamped = Math.max(-85, Math.min(85, lat));
+  return Math.log(Math.tan(Math.PI / 4 + (clamped * Math.PI) / 360));
+}
+
+/**
+ * One 16:9 route for every planned stop, in day order.
+ * Hong Kong is left out when it is the first stop, the last stop, or both,
+ * and the remaining stops still have somewhere to draw.
+ */
+export function routeMap(places: TripPlace[]): RouteMap | null {
+  const ordered = groupPlaces(places).flatMap((group) => group.places);
+  if (ordered.length === 0) return null;
+  const hidden = new Set<string>();
+  const first = ordered[0];
+  const last = ordered[ordered.length - 1];
+  if (ordered.length > 1 && isHongKongPlace(first)) hidden.add(first.id);
+  if (last.id !== first.id && isHongKongPlace(last)) hidden.add(last.id);
+  let shown = ordered.filter((place) => !hidden.has(place.id));
+  const omittedHongKong = hidden.size > 0 && shown.length > 0;
+  if (shown.length === 0) shown = ordered;
+
+  let minLat = Math.min(...shown.map((place) => place.lat));
+  let maxLat = Math.max(...shown.map((place) => place.lat));
+  let minLng = Math.min(...shown.map((place) => place.lng));
+  let maxLng = Math.max(...shown.map((place) => place.lng));
+  if (maxLat - minLat < 0.4) {
+    const mid = (minLat + maxLat) / 2;
+    minLat = mid - 0.2;
+    maxLat = mid + 0.2;
+  }
+  if (maxLng - minLng < 0.4) {
+    const mid = (minLng + maxLng) / 2;
+    minLng = mid - 0.2;
+    maxLng = mid + 0.2;
+  }
+  const padLat = (maxLat - minLat) * 0.18;
+  const padLng = (maxLng - minLng) * 0.18;
+  minLat -= padLat;
+  maxLat += padLat;
+  minLng -= padLng;
+  maxLng += padLng;
+
+  const south = mercatorY(minLat);
+  const north = mercatorY(maxLat);
+  const spanX = maxLng - minLng;
+  const spanY = north - south || 1;
+  const frameW = 16;
+  const frameH = 9;
+  const scale = Math.min(frameW / spanX, frameH / spanY);
+  const originX = (frameW - spanX * scale) / 2;
+  const originY = (frameH - spanY * scale) / 2;
+  const project = (lat: number, lng: number) => ({
+    x: (originX + (lng - minLng) * scale) / frameW,
+    y: (originY + (mercatorY(lat) - south) * scale) / frameH,
+  });
+
+  const segments: RouteMapSegment[] = [];
+  for (let index = 1; index < shown.length; index += 1) {
+    const from = shown[index - 1];
+    const to = shown[index];
+    const start = project(from.lat, from.lng);
+    const end = project(to.lat, to.lng);
+    segments.push({ x1: start.x, y1: start.y, x2: end.x, y2: end.y, air: hopByAir(from, to) });
+  }
+  return {
+    omittedHongKong,
+    points: shown.map((place) => ({ id: place.id, name: place.name, kind: place.kind, ...project(place.lat, place.lng) })),
+    segments,
+  };
+}
+
 /** Hops between days. A flight in the name is by air; every other hop is ground. */
 export function dayLinks(places: TripPlace[]): { from: TripPlace; to: TripPlace; air: boolean }[] {
   const days = groupPlaces(places).filter((group) => group.day !== null);
@@ -149,6 +258,45 @@ export function dayLinks(places: TripPlace[]): { from: TripPlace; to: TripPlace;
     if (from && to) links.push({ from, to, air: hopByAir(from, to) });
   }
   return links;
+}
+
+export type ItineraryRow =
+  | { kind: "day"; day: number | null; places: TripPlace[] }
+  | { kind: "gap"; start: number; end: number };
+
+/** Days in order, with a row wherever a scheduled day was skipped. */
+export function itineraryRows(groups: { day: number | null; places: TripPlace[] }[]): ItineraryRow[] {
+  const rows: ItineraryRow[] = [];
+  let previous: number | null = null;
+  for (const group of groups) {
+    if (group.day !== null && previous !== null && group.day > previous + 1) {
+      rows.push({ kind: "gap", start: previous + 1, end: group.day - 1 });
+    }
+    rows.push({ kind: "day", day: group.day, places: group.places });
+    if (group.day !== null) previous = group.day;
+  }
+  return rows;
+}
+
+export function planStatus(places: TripPlace[], plannedDays: number): string {
+  if (places.length === 0) return "Add the first stop to start the plan.";
+  const loose = places.filter((place) => place.day === null).length;
+  const stops = places.length === 1 ? "1 stop" : `${places.length} stops`;
+  if (plannedDays === 0) return `${stops}, none on a day yet.`;
+  const days = plannedDays === 1 ? "1 day" : `${plannedDays} days`;
+  const base = `${stops} across ${days}.`;
+  if (loose === 0) return base;
+  return `${base} ${loose === 1 ? "1 is" : `${loose} are`} not on a day yet.`;
+}
+
+export function gapLabel(start: number, end: number): string {
+  if (start === end) return `Day ${start} has no stops.`;
+  return `Days ${start}–${end} have no stops.`;
+}
+
+export function legLabel(leg: TripLeg): string {
+  const road = leg.minutes !== null ? `about ${leg.minutes} min (${leg.roadKm} km by road)` : "road time unavailable";
+  return `${leg.km} km straight, ${road}`;
 }
 
 export function straightLegs(places: TripPlace[]): TripLeg[] {

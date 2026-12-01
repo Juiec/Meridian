@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-import { dayLinks } from "@/lib/travel-math";
+import { bearingDegrees, dayLinks } from "@/lib/travel-math";
 import type { TripPlace } from "@/lib/travel-types";
 import { TRIP_KIND_COLORS } from "@/lib/travel-types";
 
@@ -49,15 +49,20 @@ export function TripMap({ places }: { places: TripPlace[] }) {
           group.map((place) => [place.lat, place.lng] as [number, number]),
           { color: TRIP_KIND_COLORS.destination, weight: 3, opacity: 0.75 },
         ).addTo(map);
+        for (let index = 1; index < group.length; index += 1) {
+          addArrow(L, map, group[index - 1], group[index], TRIP_KIND_COLORS.destination);
+        }
       }
       for (const link of dayLinks(places)) {
         if (!map) continue;
         const from: [number, number] = [link.from.lat, link.from.lng];
         const to: [number, number] = [link.to.lat, link.to.lng];
+        const color = link.air ? "#5c5146" : "#8a8478";
         L.polyline([from, to], link.air
-          ? { color: "#5c5146", weight: 2.5, opacity: 0.9, dashArray: "1 8", lineCap: "round" }
-          : { color: "#8a8478", weight: 3, opacity: 0.75 },
+          ? { color, weight: 2.5, opacity: 0.9, dashArray: "1 8", lineCap: "round" }
+          : { color, weight: 3, opacity: 0.75 },
         ).addTo(map);
+        addArrow(L, map, link.from, link.to, color);
         if (!link.air) continue;
         const label = L.divIcon({
           className: "",
@@ -88,7 +93,27 @@ export function TripMap({ places }: { places: TripPlace[] }) {
     };
   }, [places, signature]);
 
-  return <div ref={host} className="isolate z-0 h-full min-h-72 w-full" />;
+  return <div ref={host} className="isolate z-0 h-full min-h-0 w-full" />;
+}
+
+function addArrow(
+  L: typeof import("leaflet"),
+  map: import("leaflet").Map,
+  from: TripPlace,
+  to: TripPlace,
+  color: string,
+) {
+  if (from.lat === to.lat && from.lng === to.lng) return;
+  const bearing = bearingDegrees(from, to);
+  const lat = from.lat + (to.lat - from.lat) * 0.62;
+  const lng = from.lng + (to.lng - from.lng) * 0.62;
+  const icon = L.divIcon({
+    className: "",
+    html: `<span style="display:block;width:16px;height:16px;transform:rotate(${bearing}deg);transform-origin:center"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.2 L13.2 13.6 L8 10.4 L2.8 13.6 Z" fill="${color}" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg></span>`,
+    iconSize: [16, 16],
+    iconAnchor: [8, 8],
+  });
+  L.marker([lat, lng], { icon, interactive: false, keyboard: false, zIndexOffset: 400 }).addTo(map);
 }
 
 function escapeHtml(value: string): string {

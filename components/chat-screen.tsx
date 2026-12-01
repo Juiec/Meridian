@@ -116,7 +116,7 @@ export function ChatScreen({
   const [modelFor, setModelFor] = useState<string | null>(null);
   const [endpointDraft, setEndpointDraft] = useState("");
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
-  const [tripDayState, setTripDayState] = useState<{ id: string; days: number[]; focus: number | null } | null>(null);
+  const [tripDayState, setTripDayState] = useState<{ id: string; days: number[]; focus: number | null; area: string | null } | null>(null);
   const [cleaning, setCleaning] = useState(false);
   const sendingRef = useRef(false);
   const localId = useRef(0);
@@ -252,31 +252,35 @@ export function ChatScreen({
   const travelPlanId = viewedDetail?.purpose === "travel" ? viewedDetail.id : null;
   const tripDays = tripDayState?.id === travelPlanId ? tripDayState.days : [];
   const focusDay = tripDayState?.id === travelPlanId ? tripDayState.focus : null;
+  const tripArea = tripDayState?.id === travelPlanId ? tripDayState.area : null;
+  const travelSubtitle = tripArea || "Area not named yet";
 
   useEffect(() => {
     if (!travelPlanId) return;
     const ac = new AbortController();
     void (async () => {
       try {
-        const data = await readJson<{ places: Array<{ day: number | null }> }>(
+        const data = await readJson<{ places: Array<{ day: number | null }>; area?: string | null }>(
           await fetch(`/api/travel?trip=${encodeURIComponent(travelPlanId)}`, { signal: ac.signal }),
         );
         if (ac.signal.aborted) return;
         const days = [...new Set(data.places.map((place) => place.day).filter((day): day is number => typeof day === "number"))]
           .sort((a, b) => a - b);
+        const area = typeof data.area === "string" && data.area.trim() ? data.area.trim() : null;
         setTripDayState((current) => ({
           id: travelPlanId,
           days,
+          area,
           focus: current?.id === travelPlanId && current.focus && days.includes(current.focus)
             ? current.focus
             : days[days.length - 1] ?? null,
         }));
       } catch {
-        if (!ac.signal.aborted) setTripDayState({ id: travelPlanId, days: [], focus: null });
+        if (!ac.signal.aborted) setTripDayState({ id: travelPlanId, days: [], focus: null, area: null });
       }
     })();
     return () => ac.abort();
-  }, [travelPlanId]);
+  }, [travelPlanId, flightSettled]);
 
   function applyEvent(event: AgentEvent, sessionId: string) {
     if (event.type === "title") {
@@ -768,7 +772,7 @@ export function ChatScreen({
             <div className="min-w-0 flex-1">
               <p className="truncate font-display text-xl leading-none">Trip conversation</p>
               <div className="mt-1 flex min-w-0 items-center gap-2">
-                <p className="truncate text-xs text-muted-foreground">Separate from your chat sessions</p>
+                <p className="truncate text-xs text-muted-foreground">{travelSubtitle}</p>
                 <ContextMeter usage={threadDetail ? contextUsage : null} />
               </div>
             </div>
@@ -786,7 +790,7 @@ export function ChatScreen({
               <div className="mt-1 flex min-w-0 items-center gap-2">
                 <p className="truncate text-xs text-muted-foreground">
                   {embedded
-                    ? "Separate from your chat sessions"
+                    ? travelSubtitle
                     : threadDetail
                       ? "Prompt snapshot frozen for this session"
                       : "Sessions, skills, and a short memory"}

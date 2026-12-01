@@ -8,6 +8,7 @@ import { prepareTripPlan } from "@/lib/travel-store";
 import { discoverSkills, skillsIndexHash } from "@/lib/skills";
 import { parseAskUser, readAskAnswer } from "@/lib/ask-user";
 import { isChatMode } from "@/lib/chat-mode";
+import { getFolder } from "@/lib/folders";
 import { getProject } from "@/lib/projects";
 import type { Attachment, ChatMode, SessionRecord, SessionSummary, StoredMessage, ToolCallRecord } from "@/lib/types";
 
@@ -26,6 +27,7 @@ type SessionRow = {
   chat_mode: string | null;
   parent_id: string | null;
   project_id: string | null;
+  folder_id: string | null;
   created_at: number | bigint;
   updated_at: number | bigint;
 };
@@ -71,6 +73,7 @@ function mapSession(row: SessionRow): SessionRecord {
     parentId: row.parent_id,
     projectId: row.project_id || null,
     projectName: projectLabel(row.project_id),
+    folderId: row.folder_id || null,
     createdAt: num(row.created_at) ?? 0,
     updatedAt: num(row.updated_at) ?? 0,
   };
@@ -115,6 +118,7 @@ export function toSummary(session: SessionRecord): SessionSummary {
     archived: session.archived,
     projectId: session.projectId,
     projectName: session.projectName,
+    folderId: session.folderId,
   };
 }
 
@@ -128,7 +132,7 @@ function projectLabel(id: string | null): string | null {
 }
 
 const SESSION_COLUMNS = `id, title, purpose, endpoint_id, model, system_prompt, skills_index_hash, compacted_summary,
-              compacted_until_seq, pinned, archived, chat_mode, parent_id, project_id, created_at, updated_at`;
+              compacted_until_seq, pinned, archived, chat_mode, parent_id, project_id, folder_id, created_at, updated_at`;
 
 function likeTerm(query: string): string {
   return `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
@@ -241,7 +245,7 @@ export function fileSessionAsTrip(id: string): SessionRecord | null {
   const current = getSession(id);
   if (!current || current.purpose === "subagent") return null;
   if (current.purpose !== "travel") {
-    db().prepare("UPDATE sessions SET purpose = 'travel', updated_at = ? WHERE id = ?").run(Date.now(), id);
+    db().prepare("UPDATE sessions SET purpose = 'travel', folder_id = NULL, updated_at = ? WHERE id = ?").run(Date.now(), id);
   }
   const oldest = oldestTravelSessionId();
   prepareTripPlan(id, id === oldest ? "legacy" : "empty");
@@ -278,10 +282,15 @@ export function updateSession(
     archived: boolean;
     chatMode: ChatMode;
     projectId: string | null;
+    folderId: string | null;
   }>,
 ): SessionRecord | null {
   const current = getSession(id);
   if (!current) return null;
+  if (patch.folderId) {
+    if (current.purpose === "travel") throw new Error("Trip chats stay in Travel.");
+    if (!getFolder(patch.folderId)) throw new Error("Folder not found.");
+  }
   const next = {
     title: patch.title ?? current.title,
     endpointId: patch.endpointId ?? current.endpointId,
@@ -296,13 +305,14 @@ export function updateSession(
     archived: patch.archived ?? current.archived,
     chatMode: patch.chatMode ?? current.chatMode,
     projectId: patch.projectId === undefined ? current.projectId : patch.projectId,
+    folderId: patch.folderId === undefined ? current.folderId : patch.folderId,
     updatedAt: Date.now(),
   };
   db()
     .prepare(
       `UPDATE sessions
        SET title = ?, endpoint_id = ?, model = ?, skills_index_hash = ?, compacted_summary = ?,
-           compacted_until_seq = ?, system_prompt = ?, pinned = ?, archived = ?, chat_mode = ?, project_id = ?, updated_at = ?
+           compacted_until_seq = ?, system_prompt = ?, pinned = ?, archived = ?, chat_mode = ?, project_id = ?, folder_id = ?, updated_at = ?
        WHERE id = ?`,
     )
     .run(
@@ -317,6 +327,7 @@ export function updateSession(
       next.archived ? 1 : 0,
       next.chatMode,
       next.projectId,
+      next.folderId,
       next.updatedAt,
       id,
     );

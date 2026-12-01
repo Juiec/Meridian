@@ -7,6 +7,8 @@ import {
   getTravelSettings,
   listTripPlaces,
   prepareTripPlan,
+  readTripArea,
+  readTripNotes,
   removeTripPlace,
   toPublicTravelSettings,
   updateTripPlace,
@@ -376,9 +378,10 @@ export function openTrip(explicit?: string): string | undefined {
 }
 
 export async function tripView(planId?: string) {
-  const places = listTripPlaces(openTrip(planId));
+  const id = openTrip(planId);
+  const places = listTripPlaces(id);
   const legs = await enrichLegs(places);
-  return { places, legs, settings: toPublicTravelSettings() };
+  return { places, legs, area: readTripArea(id), notes: readTripNotes(id), settings: toPublicTravelSettings() };
 }
 
 export async function executeTravelTool(

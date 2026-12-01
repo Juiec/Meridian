@@ -17,7 +17,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { groupPlaces } from "@/lib/travel-math";
+import { Textarea } from "@/components/ui/textarea";
+import { gapLabel, groupPlaces, itineraryRows, legLabel, planStatus } from "@/lib/travel-math";
 import { MAX_TRIP_DAYS, TRIP_KIND_COLORS, type FareQuote, type TravelPublicSettings, type TripKind, type TripLeg, type TripPlace } from "@/lib/travel-types";
 import { cn } from "cn";
 
@@ -36,47 +37,10 @@ const KIND_OPTIONS = [
 const fieldClass =
   "mt-1 h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
 
-type ItineraryRow =
-  | { kind: "day"; day: number | null; places: TripPlace[] }
-  | { kind: "gap"; start: number; end: number };
-
-function itineraryRows(groups: { day: number | null; places: TripPlace[] }[]): ItineraryRow[] {
-  const rows: ItineraryRow[] = [];
-  let previous: number | null = null;
-  for (const group of groups) {
-    if (group.day !== null && previous !== null && group.day > previous + 1) {
-      rows.push({ kind: "gap", start: previous + 1, end: group.day - 1 });
-    }
-    rows.push({ kind: "day", day: group.day, places: group.places });
-    if (group.day !== null) previous = group.day;
-  }
-  return rows;
-}
-
-function planStatus(places: TripPlace[], plannedDays: number): string {
-  if (places.length === 0) return "Add the first stop to start the plan.";
-  const loose = places.filter((place) => place.day === null).length;
-  const stops = places.length === 1 ? "1 stop" : `${places.length} stops`;
-  if (plannedDays === 0) return `${stops}, none on a day yet.`;
-  const days = plannedDays === 1 ? "1 day" : `${plannedDays} days`;
-  const base = `${stops} across ${days}.`;
-  if (loose === 0) return base;
-  return `${base} ${loose === 1 ? "1 is" : `${loose} are`} not on a day yet.`;
-}
-
-function gapLabel(start: number, end: number): string {
-  if (start === end) return `Day ${start} has no stops.`;
-  return `Days ${start}–${end} have no stops.`;
-}
-
-function legLabel(leg: TripLeg): string {
-  const road = leg.minutes !== null ? `about ${leg.minutes} min (${leg.roadKm} km by road)` : "road time unavailable";
-  return `${leg.km} km straight, ${road}`;
-}
-
 type TravelPayload = {
   places: TripPlace[];
   legs: TripLeg[];
+  notes?: Record<string, string>;
   settings: TravelPublicSettings;
 };
 
@@ -100,7 +64,9 @@ export function TravelScreen() {
   const [priceKey, setPriceKey] = useState("");
   const [clearKey, setClearKey] = useState(false);
   const [desk, setDesk] = useState<"plan" | "fares">("plan");
-  const [mapOpen, setMapOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
   const [headerHost, setHeaderHost] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -143,6 +109,8 @@ export function TravelScreen() {
       );
       await reload(data);
       setPlaceName("");
+      setPlaceDay("");
+      setAddOpen(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add that place.");
     } finally {
@@ -169,6 +137,33 @@ export function TravelScreen() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not move that place.");
     }
+  }
+
+  async function saveDayNote(day: number | null, text: string) {
+    if (!plannerSessionId) return;
+    setError(null);
+    try {
+      const data = await readJson<TravelPayload>(
+        await fetch("/api/travel/places", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ noteForDay: day, text, trip: plannerSessionId }),
+        }),
+      );
+      await reload(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save that note.");
+    }
+  }
+
+  function toggleDay(day: number | null) {
+    const key = day === null ? "none" : String(day);
+    if (openDay === key) {
+      setOpenDay(null);
+      return;
+    }
+    setOpenDay(key);
+    setNoteDraft(payload?.notes?.[key] ?? "");
   }
 
   async function removePlace(id: string) {
@@ -229,6 +224,33 @@ export function TravelScreen() {
     }
   }
 
+  async function exportPdf() {
+    if (!plannerSessionId) return;
+    setBusy("pdf");
+    setError(null);
+    try {
+      const response = await fetch(`/api/travel/export?trip=${encodeURIComponent(plannerSessionId)}`);
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error || "Could not export this trip.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const named = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+      link.href = url;
+      link.download = named || "trip.pdf";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not export this trip.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const places = payload?.places ?? [];
   const groups = groupPlaces(places);
   const plannedDays = new Set(places.flatMap((place) => (place.day ? [place.day] : []))).size;
@@ -258,7 +280,7 @@ export function TravelScreen() {
             )}
           </section>
           <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-            <div className="flex shrink-0 items-end justify-between gap-3 border-b border-border px-4 py-3 lg:px-5">
+            <div className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b border-border px-4 py-3 lg:px-5">
               <div className="min-w-0">
                 <h1 className="font-display text-2xl leading-none">{desk === "plan" ? "Itinerary" : "Fares"}</h1>
                 <p className="mt-1.5 text-sm text-muted-foreground">
@@ -269,9 +291,12 @@ export function TravelScreen() {
                       : "Quotes are distance estimates until you set a price URL. Meridian does not book."}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setMapOpen(true)}>
-                  Map
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                <Button type="button" variant="outline" size="sm" disabled={!plannerSessionId || busy === "pdf"} onClick={() => void exportPdf()}>
+                  {busy === "pdf" ? "Exporting…" : "Export PDF"}
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(true)}>
+                  Add stop
                 </Button>
                 <div className="flex rounded-lg border border-border p-0.5" role="tablist" aria-label="Trip desk">
                 {(["plan", "fares"] as const).map((item) => (
@@ -295,97 +320,99 @@ export function TravelScreen() {
             {error ? <p className="shrink-0 px-4 py-2 text-sm text-destructive lg:px-5" role="alert">{error}</p> : null}
 
             {desk === "plan" ? (
-              <>
-                <form
-                  className="grid shrink-0 gap-2 border-b border-border px-4 py-3 lg:px-5"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void addPlace();
-                  }}
-                >
-                  <label className="text-xs text-muted-foreground">
-                    Place
-                    <Input
-                      className="mt-1"
-                      value={placeName}
-                      onChange={(event) => setPlaceName(event.target.value)}
-                      placeholder="City, station, or hotel"
-                    />
-                  </label>
-                  <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-end gap-2">
-                    <label className="text-xs text-muted-foreground">
-                      Kind
-                      <select
-                        className={fieldClass}
-                        value={placeKind}
-                        onChange={(event) => setPlaceKind(event.target.value as TripKind)}
-                      >
-                        {KIND_OPTIONS.map(([kind, label]) => (
-                          <option key={kind} value={kind}>{label}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="text-xs text-muted-foreground">
-                      Day
-                      <Input
-                        className="mt-1"
-                        type="number"
-                        min={1}
-                        max={MAX_TRIP_DAYS}
-                        step={1}
-                        inputMode="numeric"
-                        aria-label={`Day to schedule, optional, up to ${MAX_TRIP_DAYS}`}
-                        placeholder="Any"
-                        value={placeDay}
-                        onChange={(event) => setPlaceDay(event.target.value)}
-                      />
-                    </label>
-                    <Button type="submit" disabled={busy === "place" || !placeName.trim()}>
-                      {busy === "place" ? "Looking up…" : "Add stop"}
-                    </Button>
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="flex h-[min(42%,22rem)] min-h-52 shrink-0 flex-col border-b border-border">
+                  <div className="relative min-h-0 flex-1 bg-muted">
+                    {payload ? <TripMap places={places} /> : <div className="h-full animate-pulse bg-muted" role="status" />}
                   </div>
-                </form>
-                <div className="plan-well scroll-hidden min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-5">
-                      {places.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No stops yet. Add a city, station, or stay, then open the map to see them. Leave the day blank until you know when you will be there.</p>
-                      ) : (
-                        <div className="space-y-6">
-                          {rows.map((row) =>
-                            row.kind === "gap" ? (
-                              <p key={`gap-${row.start}`} className="text-sm text-muted-foreground">{gapLabel(row.start, row.end)}</p>
-                            ) : (
-                              <section key={row.day ?? "none"}>
-                                <h2 className="font-display text-2xl leading-none">{row.day ? `Day ${row.day}` : "Not on a day"}</h2>
-                                <ul className="mt-2">
-                                  {row.places.map((place, index) => {
-                                    const previous = row.places[index - 1];
-                                    const leg = previous ? legsByPair.get(`${previous.id}:${place.id}`) : undefined;
-                                    return (
-                                      <li key={place.id} className="border-b border-border py-3">
-                                        {leg ? <p className="pb-2 text-xs text-muted-foreground">{legLabel(leg)}</p> : null}
-                                        <div className="flex flex-wrap items-center gap-3">
-                                          <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: TRIP_KIND_COLORS[place.kind] }} aria-hidden />
-                                          <span className="plan-name min-w-0 flex-1 leading-5">
-                                            {place.name}
-                                            <span className="ml-2 text-xs text-muted-foreground">{KIND_OPTIONS.find(([kind]) => kind === place.kind)?.[1]}</span>
-                                          </span>
-                                          <label className="flex items-center gap-1 text-xs text-muted-foreground">
-                                            Day
-                                            <Input className="h-8 w-16 text-xs" type="number" min={1} max={MAX_TRIP_DAYS} step={1} inputMode="numeric" aria-label={`Day for ${place.name}, up to ${MAX_TRIP_DAYS}`} placeholder="—" value={placeDayDrafts[place.id] ?? (place.day?.toString() ?? "")} onChange={(event) => setPlaceDayDrafts((current) => ({ ...current, [place.id]: event.target.value }))} onBlur={(event) => { const day = event.currentTarget.value; if (day !== (place.day?.toString() ?? "")) void movePlace(place.id, day); }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-                                          </label>
-                                          <Button type="button" variant="ghost" size="sm" onClick={() => void removePlace(place.id)}>Remove</Button>
-                                        </div>
-                                      </li>
-                                    );
-                                  })}
-                                </ul>
-                              </section>
-                            ),
-                          )}
-                        </div>
+                  <ul aria-label="Map legend" className="flex shrink-0 flex-wrap gap-x-3 gap-y-1 border-t border-border px-4 py-1.5 text-[11px] text-muted-foreground">
+                    {KIND_OPTIONS.map(([kind, label]) => (
+                      <li key={kind} className="flex items-center gap-1.5">
+                        <span className="size-2 rounded-full" style={{ backgroundColor: TRIP_KIND_COLORS[kind] }} aria-hidden />
+                        {label}
+                      </li>
+                    ))}
+                    <li className="flex items-center gap-1.5">
+                      <span className="inline-block w-4 border-t-2 border-dotted border-current" aria-hidden />
+                      By air
+                    </li>
+                    <li className="flex items-center gap-1.5">
+                      <span className="inline-block w-4 border-t-2" style={{ borderColor: "#8a8478" }} aria-hidden />
+                      Not by air
+                    </li>
+                  </ul>
+                </div>
+                <div className="plan-well scroll-hidden min-h-0 flex-1 overflow-y-auto px-4 py-2 lg:px-5">
+                  {places.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No stops yet. Use Add stop to pin a city, station, or stay.</p>
+                  ) : (
+                    <div className="space-y-1">
+                      {rows.map((row) =>
+                        row.kind === "gap" ? (
+                          <p key={`gap-${row.start}`} className="py-1 text-xs text-muted-foreground">{gapLabel(row.start, row.end)}</p>
+                        ) : (
+                          <section key={row.day ?? "none"}>
+                            {(() => {
+                              const key = row.day === null ? "none" : String(row.day);
+                              const saved = payload?.notes?.[key] ?? "";
+                              const open = openDay === key;
+                              return (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="flex w-full items-baseline gap-2 py-1 text-left"
+                                    aria-expanded={open}
+                                    onClick={() => toggleDay(row.day)}
+                                  >
+                                    <span className="shrink-0 text-sm font-medium">{row.day ? `Day ${row.day}` : "Not on a day"}</span>
+                                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{saved || "Restaurants and notes"}</span>
+                                  </button>
+                                  {open ? (
+                                    <Textarea
+                                      className="mb-1 min-h-16 text-sm"
+                                      aria-label={row.day ? `Notes for day ${row.day}` : "Notes for stops not on a day"}
+                                      placeholder="Restaurants, cafes, museums…"
+                                      value={noteDraft}
+                                      onChange={(event) => setNoteDraft(event.target.value)}
+                                      onBlur={(event) => {
+                                        const text = event.currentTarget.value;
+                                        if (text !== saved) void saveDayNote(row.day, text);
+                                      }}
+                                    />
+                                  ) : null}
+                                </>
+                              );
+                            })()}
+                            <ul>
+                              {row.places.map((place, index) => {
+                                const previous = row.places[index - 1];
+                                const leg = previous ? legsByPair.get(`${previous.id}:${place.id}`) : undefined;
+                                return (
+                                  <li key={place.id} className="border-b border-border py-1.5">
+                                    {leg ? <p className="pb-1 text-[11px] text-muted-foreground">{legLabel(leg)}</p> : null}
+                                    <div className="flex items-center gap-2">
+                                      <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: TRIP_KIND_COLORS[place.kind] }} aria-hidden />
+                                      <span className="plan-name min-w-0 flex-1 truncate">
+                                        {place.name}
+                                        <span className="ml-2 text-[11px] text-muted-foreground">{KIND_OPTIONS.find(([kind]) => kind === place.kind)?.[1]}</span>
+                                      </span>
+                                      <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                        Day
+                                        <Input className="h-7 w-14 px-1.5 text-xs" type="number" min={1} max={MAX_TRIP_DAYS} step={1} inputMode="numeric" aria-label={`Day for ${place.name}, up to ${MAX_TRIP_DAYS}`} placeholder="—" value={placeDayDrafts[place.id] ?? (place.day?.toString() ?? "")} onChange={(event) => setPlaceDayDrafts((current) => ({ ...current, [place.id]: event.target.value }))} onBlur={(event) => { const day = event.currentTarget.value; if (day !== (place.day?.toString() ?? "")) void movePlace(place.id, day); }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+                                      </label>
+                                      <Button type="button" variant="ghost" size="xs" onClick={() => void removePlace(place.id)}>Remove</Button>
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </section>
+                        ),
                       )}
                     </div>
-              </>
+                  )}
+                </div>
+              </div>
             ) : (
               <div className="scroll-hidden min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 lg:px-5">
                 <form
@@ -499,34 +526,63 @@ export function TravelScreen() {
           </div>
         </div>
       </main>
-      <Dialog open={mapOpen} onOpenChange={setMapOpen}>
-        <DialogContent className="w-[min(68rem,calc(100%-2rem))] max-w-none gap-0 overflow-hidden bg-popover p-0 sm:max-w-none">
-          <DialogHeader className="px-4 pt-4 pr-12 pb-3">
-            <DialogTitle>Map</DialogTitle>
-            <DialogDescription>{status}</DialogDescription>
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add stop</DialogTitle>
+            <DialogDescription>Pin a city, station, or stay. Leave the day blank until you know when you will be there.</DialogDescription>
           </DialogHeader>
-          <div className="relative h-[min(68vh,36rem)] bg-muted">
-            <div className="absolute inset-0">
-              {mapOpen && payload ? <TripMap places={places} /> : <div className="h-full animate-pulse bg-muted" role="status" />}
+          <form
+            className="grid gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void addPlace();
+            }}
+          >
+            <label className="text-xs text-muted-foreground">
+              Place
+              <Input
+                className="mt-1"
+                value={placeName}
+                onChange={(event) => setPlaceName(event.target.value)}
+                placeholder="City, station, or hotel"
+              />
+            </label>
+            <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-end gap-2">
+              <label className="text-xs text-muted-foreground">
+                Kind
+                <select
+                  className={fieldClass}
+                  value={placeKind}
+                  onChange={(event) => setPlaceKind(event.target.value as TripKind)}
+                >
+                  {KIND_OPTIONS.map(([kind, label]) => (
+                    <option key={kind} value={kind}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs text-muted-foreground">
+                Day
+                <Input
+                  className="mt-1"
+                  type="number"
+                  min={1}
+                  max={MAX_TRIP_DAYS}
+                  step={1}
+                  inputMode="numeric"
+                  aria-label={`Day to schedule, optional, up to ${MAX_TRIP_DAYS}`}
+                  placeholder="Any"
+                  value={placeDay}
+                  onChange={(event) => setPlaceDay(event.target.value)}
+                />
+              </label>
             </div>
-          </div>
-          <ul aria-label="Map legend" className="flex shrink-0 flex-wrap gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
-            {KIND_OPTIONS.map(([kind, label]) => (
-              <li key={kind} className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full" style={{ backgroundColor: TRIP_KIND_COLORS[kind] }} aria-hidden />
-                {label}
-              </li>
-            ))}
-            <li className="flex items-center gap-1.5">
-              <span className="inline-block w-5 border-t-2 border-dotted border-current" aria-hidden />
-              By air
-            </li>
-            <li className="flex items-center gap-1.5">
-              <span className="inline-block w-5 border-t-2" style={{ borderColor: "#8a8478" }} aria-hidden />
-              Not by air
-            </li>
-            <li className="ml-auto">Scroll to zoom, drag to move</li>
-          </ul>
+            <div className="flex justify-end">
+              <Button type="submit" disabled={busy === "place" || !placeName.trim()}>
+                {busy === "place" ? "Looking up…" : "Add stop"}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

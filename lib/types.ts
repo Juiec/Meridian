@@ -49,6 +49,7 @@ export type SessionRecord = {
   chatMode: ChatMode;
   projectId: string | null;
   projectName: string | null;
+  folderId: string | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -66,6 +67,13 @@ export type SessionSummary = {
   archived: boolean;
   projectId: string | null;
   projectName: string | null;
+  folderId: string | null;
+};
+
+export type ChatFolder = {
+  id: string;
+  name: string;
+  createdAt: number;
 };
 
 export type PublicSettings = {

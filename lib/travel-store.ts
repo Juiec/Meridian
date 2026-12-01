@@ -18,16 +18,67 @@ function planFile(planId?: string): string {
   return planId ? tripPlanPath(planId) : travelPlanPath();
 }
 
-function readPlan(planId?: string): TripPlace[] {
+type PlanFile = { places?: TripPlace[]; area?: unknown; notes?: unknown };
+
+type StoredPlan = { places: TripPlace[]; area: string | null; notes: Record<string, string> };
+
+function blankPlan(): StoredPlan {
+  return { places: [], area: null, notes: {} };
+}
+
+/** A short region phrase, such as "central EU". Anything else is not an area. */
+export function cleanTripArea(value: string): string {
+  const first = value.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? "";
+  const area = first
+    .replace(/^(?:area|region)\s*:\s*/i, "")
+    .replace(/^["'“”`]+|["'“”`]+$/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/[.!?]+$/, "")
+    .trim();
+  if (!area || /^unknown$/i.test(area)) return "";
+  if (area.split(" ").length > 6 || area.length > 48) return "";
+  return area;
+}
+
+function readNotes(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const notes: Record<string, string> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (key !== "none") {
+      const day = Number(key);
+      if (!Number.isInteger(day) || day < 1 || day > MAX_TRIP_DAYS) continue;
+    }
+    if (typeof raw !== "string") continue;
+    const text = raw.trim().slice(0, 1000);
+    if (text) notes[key] = text;
+  }
+  return notes;
+}
+
+function readPlanFile(planId?: string): StoredPlan {
   const file = planFile(planId);
-  if (!existsSync(file)) return [];
-  const parsed = JSON.parse(readFileSync(file, "utf8")) as { places?: TripPlace[] };
+  if (!existsSync(file)) return blankPlan();
+  const parsed = JSON.parse(readFileSync(file, "utf8")) as PlanFile;
   if (!parsed || !Array.isArray(parsed.places)) throw new Error("Trip plan file is not valid.");
-  return parsed.places.filter((place) => place && typeof place.id === "string" && typeof place.name === "string");
+  const places = parsed.places.filter((place) => place && typeof place.id === "string" && typeof place.name === "string");
+  const area = typeof parsed.area === "string" ? cleanTripArea(parsed.area) : "";
+  return { places, area: area || null, notes: readNotes(parsed.notes) };
+}
+
+function readPlan(planId?: string): TripPlace[] {
+  return readPlanFile(planId).places;
+}
+
+function persistPlan(plan: StoredPlan, planId?: string) {
+  const payload: { places: TripPlace[]; area?: string; notes?: Record<string, string> } = { places: plan.places };
+  if (plan.area) payload.area = plan.area;
+  if (Object.keys(plan.notes).length > 0) payload.notes = plan.notes;
+  writeAtomic(planFile(planId), `${JSON.stringify(payload, null, 2)}\n`);
 }
 
 function writePlan(places: TripPlace[], planId?: string) {
-  writeAtomic(planFile(planId), `${JSON.stringify({ places }, null, 2)}\n`);
+  const current = existsSync(planFile(planId)) ? readPlanFile(planId) : blankPlan();
+  persistPlan({ ...current, places }, planId);
 }
 
 /** Create an empty plan, or give the original trip the places already saved in travel-plan.json. */
@@ -42,6 +93,35 @@ export function prepareTripPlan(planId: string, seed: "legacy" | "empty") {
 
 export function listTripPlaces(planId?: string): TripPlace[] {
   return readPlan(planId);
+}
+
+export function readTripArea(planId?: string): string | null {
+  return readPlanFile(planId).area;
+}
+
+export function saveTripArea(area: string, planId?: string): string | null {
+  const cleaned = cleanTripArea(area);
+  if (!cleaned) return null;
+  persistPlan({ ...readPlanFile(planId), area: cleaned }, planId);
+  return cleaned;
+}
+
+export function readTripNotes(planId?: string): Record<string, string> {
+  return readPlanFile(planId).notes;
+}
+
+export function saveDayNote(day: number | null, note: string, planId?: string): Record<string, string> {
+  if (day !== null && (!Number.isInteger(day) || day < 1 || day > MAX_TRIP_DAYS)) {
+    throw new Error(`Day must be a whole number from 1 to ${MAX_TRIP_DAYS}.`);
+  }
+  const current = readPlanFile(planId);
+  const notes = { ...current.notes };
+  const text = note.trim().slice(0, 1000);
+  const key = day === null ? "none" : String(day);
+  if (text) notes[key] = text;
+  else delete notes[key];
+  persistPlan({ ...current, notes }, planId);
+  return notes;
 }
 
 export function addTripPlace(input: {

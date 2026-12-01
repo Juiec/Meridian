@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 
 import { caught, jsonError, readBody } from "@/lib/http";
+import { getFolder } from "@/lib/folders";
 import { getProject } from "@/lib/projects";
 import { deleteSession, fileSessionAsTrip, getSession, listMessages, toSummary, updateSession } from "@/lib/sessions";
 import { endpointSettingsList } from "@/lib/settings";
@@ -28,6 +29,7 @@ export async function PATCH(request: Request, context: Context) {
     pinned?: boolean;
     archived?: boolean;
     projectId?: string | null;
+    folderId?: string | null;
   } = {};
   if (typeof body.title === "string") {
     const title = body.title.trim();
@@ -45,6 +47,12 @@ export async function PATCH(request: Request, context: Context) {
   }
   if (typeof body.pinned === "boolean") patch.pinned = body.pinned;
   if (typeof body.archived === "boolean") patch.archived = body.archived;
+  if (body.folderId === null) patch.folderId = null;
+  else if (typeof body.folderId === "string") {
+    const folderId = body.folderId.trim();
+    if (!folderId || !getFolder(folderId)) return jsonError("Folder not found.", 404);
+    patch.folderId = folderId;
+  }
   if (body.projectId === null) patch.projectId = null;
   else if (typeof body.projectId === "string") {
     const projectId = body.projectId.trim();

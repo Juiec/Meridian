@@ -114,9 +114,9 @@
     "semantic_hash": ""
   },
   "app/api/sessions/[id]/route.ts": {
-    "mtime": 1795684515.8421974,
-    "seen": 1795684860.9700654,
-    "ast_hash": "8e56cf47d1fdfb81eefdaaa05cd3eee7",
+    "mtime": 1796132261.277779,
+    "seen": 1796132437.6430995,
+    "ast_hash": "e7783e1ab90d6bd2cffee3e303fc9412",
     "semantic_hash": ""
   },
   "app/api/sessions/[id]/steer/route.ts": {
@@ -162,9 +162,9 @@
     "semantic_hash": ""
   },
   "app/api/travel/places/route.ts": {
-    "mtime": 1795665939.4897027,
-    "seen": 1795668285.4137478,
-    "ast_hash": "a17a740b73ee82c2dc3ebf8c28c4408d",
+    "mtime": 1796130530.883565,
+    "seen": 1796131000.5144181,
+    "ast_hash": "09097143e1ae52f76218defe90aa1f53",
     "semantic_hash": ""
   },
   "app/api/travel/quote/route.ts": {
@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "components/chat-screen.tsx": {
-    "mtime": 1795695822.743371,
-    "seen": 1795696022.0495298,
-    "ast_hash": "077f115fae2f9fe59fe6070108cdc14b",
+    "mtime": 1796130060.9676876,
+    "seen": 1796130178.7445364,
+    "ast_hash": "d205126b9cf1dac608edaa4132751adc",
     "semantic_hash": ""
   },
   "components/client-api.ts": {
@@ -306,9 +306,9 @@
     "semantic_hash": ""
   },
   "components/sidebar.tsx": {
-    "mtime": 1795691412.2167425,
-    "seen": 1795695137.2056868,
-    "ast_hash": "fb04ac7753a75c73f359c2e506dfc3a7",
+    "mtime": 1796132488.6164477,
+    "seen": 1796133448.4652114,
+    "ast_hash": "bb19e9d73123c25afbfce9a4eb46eb8d",
     "semantic_hash": ""
   },
   "components/skill-editor.tsx": {
@@ -336,15 +336,15 @@
     "semantic_hash": ""
   },
   "components/travel-screen.tsx": {
-    "mtime": 1795695969.7260742,
-    "seen": 1795696022.0495524,
-    "ast_hash": "c71055efa3914b7a278cec4e4d9b5438",
+    "mtime": 1796130824.359136,
+    "seen": 1796131000.5144825,
+    "ast_hash": "2d498f556a3e680ce367e9b62c308289",
     "semantic_hash": ""
   },
   "components/trip-map.tsx": {
-    "mtime": 1795665939.502728,
-    "seen": 1795668285.413801,
-    "ast_hash": "1c52b06a642260648d3077db8ab7f7aa",
+    "mtime": 1796133366.4059203,
+    "seen": 1796133448.4652245,
+    "ast_hash": "93f91b82b9fbff93933592ef1a0619f4",
     "semantic_hash": ""
   },
   "components/ui/button.tsx": {
@@ -384,15 +384,15 @@
     "semantic_hash": ""
   },
   "lib/agent.test.ts": {
-    "mtime": 1795684515.8953085,
-    "seen": 1795684860.9701169,
-    "ast_hash": "5a0a49bff21eea0d3b79c17e15b4e95b",
+    "mtime": 1796130092.2298017,
+    "seen": 1796130178.7445931,
+    "ast_hash": "260587a882e8ff00ae0801f97b74d466",
     "semantic_hash": ""
   },
   "lib/agent.ts": {
-    "mtime": 1795697553.8586733,
-    "seen": 1795697605.5318727,
-    "ast_hash": "4ffc112dce344170aaae1d2ed83223b9",
+    "mtime": 1796130049.337821,
+    "seen": 1796130178.744611,
+    "ast_hash": "50c8cafa119654371bb6d41ba5b11243",
     "semantic_hash": ""
   },
   "lib/ask-user.test.ts": {
@@ -480,9 +480,9 @@
     "semantic_hash": ""
   },
   "lib/db.ts": {
-    "mtime": 1795684515.8999543,
-    "seen": 1795684860.970135,
-    "ast_hash": "952506b3d2758bf8bfd0a9f3520cb880",
+    "mtime": 1796132239.0114918,
+    "seen": 1796132437.6433496,
+    "ast_hash": "a34005557fd9d559765f7d855d8ad346",
     "semantic_hash": ""
   },
   "lib/docs.test.ts": {
@@ -492,9 +492,9 @@
     "semantic_hash": ""
   },
   "lib/docs.ts": {
-    "mtime": 1795665939.5142238,
-    "seen": 1795668285.4138396,
-    "ast_hash": "405202a29a79afe25e1926d432346012",
+    "mtime": 1796127627.6968637,
+    "seen": 1796129197.0612488,
+    "ast_hash": "86e10086fdd017d2df17a2afbb3b2fee",
     "semantic_hash": ""
   },
   "lib/endpoint-session.test.ts": {
@@ -588,9 +588,9 @@
     "semantic_hash": ""
   },
   "lib/image-store.ts": {
-    "mtime": 1795684515.9070022,
-    "seen": 1795684860.9701574,
-    "ast_hash": "675c80e478b8d6dbead26ddbd08594b3",
+    "mtime": 1796127627.7210634,
+    "seen": 1796129197.061286,
+    "ast_hash": "37bc7ba4f596dca5d66c08578a496b4d",
     "semantic_hash": ""
   },
   "lib/image-tool.test.ts": {
@@ -708,9 +708,9 @@
     "semantic_hash": ""
   },
   "lib/sessions.ts": {
-    "mtime": 1795684515.9166594,
-    "seen": 1795684860.9701796,
-    "ast_hash": "73b458a1ebec2e3db70c93a0c5f75605",
+    "mtime": 1796132255.7333977,
+    "seen": 1796132437.6434686,
+    "ast_hash": "4ddcb9c9b6227bb1a199130593921a95",
     "semantic_hash": ""
   },
   "lib/settings.test.ts": {
@@ -744,9 +744,9 @@
     "semantic_hash": ""
   },
   "lib/skill-store.ts": {
-    "mtime": 1795684515.9191742,
-    "seen": 1795684860.9701862,
-    "ast_hash": "32aabea8ef6616a5f94285d0b42682f3",
+    "mtime": 1796127627.745684,
+    "seen": 1796129197.0613396,
+    "ast_hash": "297e5f86b855496557942ab3b9a65411",
     "semantic_hash": ""
   },
   "lib/skills.test.ts": {
@@ -756,9 +756,9 @@
     "semantic_hash": ""
   },
   "lib/skills.ts": {
-    "mtime": 1795697519.0439746,
-    "seen": 1795697605.5319438,
-    "ast_hash": "b69085c725ce710073c56712a7ab39a7",
+    "mtime": 1796127478.0591738,
+    "seen": 1796129197.0613432,
+    "ast_hash": "614dfaff818d1fe9119d1cb29a06c855",
     "semantic_hash": ""
   },
   "lib/slash-menu.test.ts": {
@@ -840,15 +840,15 @@
     "semantic_hash": ""
   },
   "lib/travel-math.ts": {
-    "mtime": 1795665939.5334237,
-    "seen": 1795668285.4139304,
-    "ast_hash": "8eb77077e6aeadfca741d0bf98ef3352",
+    "mtime": 1796133359.9888127,
+    "seen": 1796133448.4653974,
+    "ast_hash": "81622450428b1e5280f3108d6c010a29",
     "semantic_hash": ""
   },
   "lib/travel-store.ts": {
-    "mtime": 1795665939.534928,
-    "seen": 1795668285.4139318,
-    "ast_hash": "323d77768eb1c2051f16747fc2a12fdf",
+    "mtime": 1796130629.3327105,
+    "seen": 1796131000.514646,
+    "ast_hash": "cc50353b50fbe0f214367fe350c52c5a",
     "semantic_hash": ""
   },
   "lib/travel-types.ts": {
@@ -858,21 +858,21 @@
     "semantic_hash": ""
   },
   "lib/travel.test.ts": {
-    "mtime": 1795665939.534928,
-    "seen": 1795668285.4139347,
-    "ast_hash": "931397bc75a87808df59507741a12b09",
+    "mtime": 1796133421.4930744,
+    "seen": 1796133448.4654026,
+    "ast_hash": "5d2a9bf6f0fda0816435ef4855b00c15",
     "semantic_hash": ""
   },
   "lib/travel.ts": {
-    "mtime": 1795665939.5359342,
-    "seen": 1795668285.4139361,
-    "ast_hash": "8333a9b675a19e739ed729e0bc1140ea",
+    "mtime": 1796130522.6304812,
+    "seen": 1796131000.51465,
+    "ast_hash": "a61bd63a05a72b59f8f45e6bd79737c5",
     "semantic_hash": ""
   },
   "lib/types.ts": {
-    "mtime": 1795684515.9292142,
-    "seen": 1795684860.9702113,
-    "ast_hash": "004ce771a5e24451ef686a31545e9db6",
+    "mtime": 1796132239.7830994,
+    "seen": 1796132437.6435494,
+    "ast_hash": "cf63fbf1a1f47bc7bd00c06def5bd24e",
     "semantic_hash": ""
   },
   "lib/utils.ts": {
@@ -894,15 +894,15 @@
     "semantic_hash": ""
   },
   "next.config.ts": {
-    "mtime": 1795665939.536439,
-    "seen": 1795668285.4139435,
-    "ast_hash": "755d14cf92c5a5d1a2e8781bcb1b914f",
+    "mtime": 1796126646.306348,
+    "seen": 1796129197.0613983,
+    "ast_hash": "15d213c08ea8108f3494a2140be668ea",
     "semantic_hash": ""
   },
   "package.json": {
-    "mtime": 1795684515.9368596,
-    "seen": 1795684860.9702165,
-    "ast_hash": "f1cd56df136719e5521909deac359d7f",
+    "mtime": 1796126646.3110778,
+    "seen": 1796129197.0613997,
+    "ast_hash": "70fa6c53053b5cfaa98367b895589682",
     "semantic_hash": ""
   },
   "scripts/demo-mcp.mjs": {
@@ -912,9 +912,9 @@
     "semantic_hash": ""
   },
   "tsconfig.json": {
-    "mtime": 1795665939.546459,
-    "seen": 1795668285.413948,
-    "ast_hash": "ab575e944f15d39a5486cf9fca385c5e",
+    "mtime": 1796127517.3443353,
+    "seen": 1796129197.061404,
+    "ast_hash": "d48355e6b2622658c55f114014871d03",
     "semantic_hash": ""
   },
   "types/node-sqlite.d.ts": {
@@ -1131,6 +1131,48 @@
     "mtime": 1795690124.0311933,
     "seen": 1795695137.2060182,
     "ast_hash": "57fe8ea4a4b65b45157559c25f18c945",
+    "semantic_hash": ""
+  },
+  "app/api/travel/export/route.ts": {
+    "mtime": 1796130565.7638657,
+    "seen": 1796131000.514415,
+    "ast_hash": "be13919fbfc3d0fd4dccdbef8a8dc804",
+    "semantic_hash": ""
+  },
+  "lib/trip-pdf.test.ts": {
+    "mtime": 1796133409.2844894,
+    "seen": 1796133448.4654064,
+    "ast_hash": "7f62020ad09b23e563693887aa47578f",
+    "semantic_hash": ""
+  },
+  "lib/trip-pdf.ts": {
+    "mtime": 1796133389.880442,
+    "seen": 1796133448.4654083,
+    "ast_hash": "91b9a95cf8ec7d31fd4ef7cfb9c11fac",
+    "semantic_hash": ""
+  },
+  "app/api/folders/[id]/route.ts": {
+    "mtime": 1796132264.2317233,
+    "seen": 1796132437.6430392,
+    "ast_hash": "ef758febc08b04fff1aed5815532544d",
+    "semantic_hash": ""
+  },
+  "app/api/folders/route.ts": {
+    "mtime": 1796132262.340086,
+    "seen": 1796132437.6430447,
+    "ast_hash": "21e8a107360c1fd315d523aa1dd6ff60",
+    "semantic_hash": ""
+  },
+  "lib/folders.test.ts": {
+    "mtime": 1796132296.571137,
+    "seen": 1796132437.6433713,
+    "ast_hash": "e62e1eeb56900f1280038492683a56f8",
+    "semantic_hash": ""
+  },
+  "lib/folders.ts": {
+    "mtime": 1796132242.0578897,
+    "seen": 1796132437.6433735,
+    "ast_hash": "bbfda9ec3b31ba5dd36f41420dd71f72",
     "semantic_hash": ""
   }
 }
