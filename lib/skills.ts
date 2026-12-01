@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -150,8 +150,62 @@ function globalLabel(dir: string): string {
   return norm;
 }
 
-function skillSearchRoots(): SkillRoot[] {
+export type ExtraSkillRoot = { dir: string; label: string };
+
+const SKIP_REPO_DIRS = new Set(["node_modules", ".git"]);
+
+function insideRoot(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+/** Skill folders inside a bound project: `<project>/<repo>/.agents`, and `.agents` on the project itself. */
+export function repoAgentsRoots(projectRoot: string): ExtraSkillRoot[] {
+  if (!projectRoot || !existsSync(projectRoot)) return [];
+  let root = "";
+  try {
+    const listed = lstatSync(projectRoot);
+    if (listed.isSymbolicLink() || !listed.isDirectory()) return [];
+    root = realpathSync(projectRoot);
+  } catch {
+    return [];
+  }
+  const found: ExtraSkillRoot[] = [];
+  const add = (agentsPath: string, label: string) => {
+    if (!existsSync(agentsPath)) return;
+    try {
+      const listed = lstatSync(agentsPath);
+      if (listed.isSymbolicLink() || !listed.isDirectory()) return;
+      const real = realpathSync(agentsPath);
+      if (!insideRoot(root, real)) return;
+      found.push({ dir: real, label });
+    } catch {
+      return;
+    }
+  };
+  add(path.join(root, ".agents"), ".agents");
+  let names: string[] = [];
+  try {
+    names = readdirSync(root, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isDirectory() &&
+          !entry.isSymbolicLink() &&
+          !entry.name.startsWith(".") &&
+          !SKIP_REPO_DIRS.has(entry.name),
+      )
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b));
+  } catch {
+    return found;
+  }
+  for (const name of names) add(path.join(root, name, ".agents"), `${name}/.agents`);
+  return found;
+}
+
+function skillSearchRoots(extra: ExtraSkillRoot[] = []): SkillRoot[] {
   const roots: SkillRoot[] = [
+    ...extra.map((item) => ({ dir: item.dir, label: item.label, origin: "project" as const })),
     { dir: skillsDir(), label: ".agents/skills", origin: "project" },
     { dir: legacySkillsDir(), label: "skills", origin: "legacy" },
     ...globalSkillDirs().map((dir) => ({ dir, label: globalLabel(dir), origin: "global" as const })),
@@ -165,10 +219,13 @@ function skillSearchRoots(): SkillRoot[] {
   });
 }
 
-export function discoverSkills(root?: string): { skills: LoadedSkill[]; skipped: SkippedSkill[] } {
+export function discoverSkills(
+  root?: string,
+  extraRoots: ExtraSkillRoot[] = [],
+): { skills: LoadedSkill[]; skipped: SkippedSkill[] } {
   const roots: SkillRoot[] = root
     ? [{ dir: root, label: "skills", origin: "project" }]
-    : skillSearchRoots();
+    : skillSearchRoots(extraRoots);
   const found: LoadedSkill[] = [];
   const skipped: SkippedSkill[] = [];
   for (const entry of roots) walk(entry, found, skipped);
@@ -215,6 +272,7 @@ export function renderSkillsIndex(skills: SkillMeta[]): string {
 export function readSkillFile(
   name: string,
   relPath?: string,
+  extraRoots: ExtraSkillRoot[] = [],
 ):
   | {
       ok: true;
@@ -225,7 +283,7 @@ export function readSkillFile(
       files: string[];
     }
   | { ok: false; error: string; available: string[] } {
-  const { skills } = discoverSkills();
+  const { skills } = discoverSkills(undefined, extraRoots);
   const skill = skills.find((item) => item.name === name);
   if (!skill) {
     return {

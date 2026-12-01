@@ -194,7 +194,7 @@ export function Composer({
 
   return (
     <form
-      className="border-t border-border bg-background/90 px-4 py-3 backdrop-blur md:px-6"
+      className="shrink-0 border-t border-border bg-background/90 px-4 py-3 backdrop-blur md:px-6"
       onSubmit={(event) => {
         event.preventDefault();
         if (menuOpen) return;

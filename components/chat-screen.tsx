@@ -761,8 +761,8 @@ export function ChatScreen({
   );
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="flex h-full min-h-0 flex-1 overflow-hidden">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 {embedded && headerPortal ? createPortal(
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <div className="min-w-0 flex-1">

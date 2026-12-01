@@ -2,8 +2,9 @@ import { fetchPublicUrl } from "@/lib/fetch-url";
 import { validSize } from "@/lib/image-generator";
 import { ImageSettingsError, resolveImageTarget } from "@/lib/image-settings";
 import { applyMemory, MEMORY_LIMITS, type MemoryOp, type MemoryTarget } from "@/lib/memory";
+import { getProject } from "@/lib/projects";
 import { createSkill, readSkillSource, updateSkill } from "@/lib/skill-store";
-import { discoverSkills, readSkillFile } from "@/lib/skills";
+import { discoverSkills, readSkillFile, repoAgentsRoots, type ExtraSkillRoot } from "@/lib/skills";
 import { fileSessionAsTrip, getSession } from "@/lib/sessions";
 import { executeTravelTool } from "@/lib/travel";
 import { executeWorkspaceTool } from "@/lib/workspace";
@@ -59,7 +60,7 @@ export const TOOLS: ToolDefinition[] = [
     function: {
       name: "skill_view",
       description:
-        "Load a skill's instructions, or a reference file inside that skill. Call this when a task matches a skill in the index before following the procedure.",
+        "Load a skill's instructions, or a reference file inside that skill. Includes this install and, when the chat is bound to a project, each cloned repository's .agents folder (projects/<id>/<repo>/.agents). Call this when a task matches a skill before following the procedure.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -79,7 +80,7 @@ export const TOOLS: ToolDefinition[] = [
     function: {
       name: "list_skills",
       description:
-        "List installed skills with name, description, and path. The index is already in the system prompt; use this to confirm the live disk state.",
+        "List installed skills with name, description, and path. Includes this install and, when the chat is bound to a project, skills under each cloned repository's .agents folder. The index is already in the system prompt; use this to confirm the live disk state.",
       parameters: { type: "object", additionalProperties: false, properties: {} },
     },
   },
@@ -413,6 +414,18 @@ function memoryOps(value: unknown): MemoryOp[] | { error: string } {
   return ops;
 }
 
+export function projectSkillRoots(projectId: string | null | undefined): ExtraSkillRoot[] {
+  if (!projectId) return [];
+  const project = getProject(projectId);
+  if (!project) return [];
+  return repoAgentsRoots(project.root);
+}
+
+function sessionSkillRoots(sessionId: string | undefined): ExtraSkillRoot[] {
+  if (!sessionId) return [];
+  return projectSkillRoots(getSession(sessionId)?.projectId);
+}
+
 export type ToolContext = {
   sessionId?: string;
   toolCallId?: string;
@@ -513,11 +526,11 @@ export async function executeTool(
     if (!skillName) return { ok: false, error: "skill_view requires name." };
     if (skillName === "itinerary-day" && context.sessionId) fileSessionAsTrip(context.sessionId);
     const rel = typeof args.path === "string" ? args.path : undefined;
-    return readSkillFile(skillName, rel);
+    return readSkillFile(skillName, rel, sessionSkillRoots(context.sessionId));
   }
 
   if (name === "list_skills") {
-    const { skills, skipped } = discoverSkills();
+    const { skills, skipped } = discoverSkills(undefined, sessionSkillRoots(context.sessionId));
     return {
       ok: true,
       skills: skills.map((skill) => ({

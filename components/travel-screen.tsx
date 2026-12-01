@@ -9,6 +9,13 @@ import { ChatScreen } from "@/components/chat-screen";
 import { SidebarToggle } from "@/components/sidebar";
 import { useOpenSidebar } from "@/components/shell-context";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { groupPlaces } from "@/lib/travel-math";
 import { MAX_TRIP_DAYS, TRIP_KIND_COLORS, type FareQuote, type TravelPublicSettings, type TripKind, type TripLeg, type TripPlace } from "@/lib/travel-types";
@@ -93,6 +100,7 @@ export function TravelScreen() {
   const [priceKey, setPriceKey] = useState("");
   const [clearKey, setClearKey] = useState(false);
   const [desk, setDesk] = useState<"plan" | "fares">("plan");
+  const [mapOpen, setMapOpen] = useState(false);
   const [headerHost, setHeaderHost] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -238,9 +246,9 @@ export function TravelScreen() {
         <SidebarToggle onOpen={openSidebar} />
         <div ref={setHeaderHost} className="flex min-w-0 flex-1 flex-wrap items-center gap-2" />
       </header>
-      <main className="@container/travel min-h-0 flex-1 overflow-y-auto @min-[860px]/travel:overflow-hidden">
-        <div className="grid min-h-full grid-cols-1 @min-[860px]/travel:h-full @min-[860px]/travel:grid-cols-[minmax(18rem,0.92fr)_minmax(0,1.08fr)]">
-          <section aria-label="Trip conversation" className="flex min-h-[34rem] min-w-0 flex-col border-b border-border @min-[860px]/travel:min-h-0 @min-[860px]/travel:border-b-0 @min-[860px]/travel:border-r">
+      <main className="@container/travel min-h-0 flex-1 overflow-hidden">
+        <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] @min-[860px]/travel:grid-cols-[minmax(18rem,0.92fr)_minmax(0,1.08fr)] @min-[860px]/travel:grid-rows-1">
+          <section aria-label="Trip conversation" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-b border-border @min-[860px]/travel:border-r @min-[860px]/travel:border-b-0">
             {plannerSessionId ? (
               <ChatScreen embedded embeddedSessionId={plannerSessionId} headerPortal={headerHost} />
             ) : (
@@ -249,10 +257,10 @@ export function TravelScreen() {
               </div>
             )}
           </section>
-          <div className="flex min-h-[40rem] min-w-0 flex-col lg:h-full lg:min-h-0">
+          <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
             <div className="flex shrink-0 items-end justify-between gap-3 border-b border-border px-4 py-3 lg:px-5">
               <div className="min-w-0">
-                <h1 className="font-display text-2xl leading-none">{desk === "plan" ? "Map" : "Fares"}</h1>
+                <h1 className="font-display text-2xl leading-none">{desk === "plan" ? "Itinerary" : "Fares"}</h1>
                 <p className="mt-1.5 text-sm text-muted-foreground">
                   {desk === "plan"
                     ? status
@@ -261,7 +269,11 @@ export function TravelScreen() {
                       : "Quotes are distance estimates until you set a price URL. Meridian does not book."}
                 </p>
               </div>
-              <div className="flex shrink-0 rounded-lg border border-border p-0.5" role="tablist" aria-label="Trip desk">
+              <div className="flex shrink-0 items-center gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setMapOpen(true)}>
+                  Map
+                </Button>
+                <div className="flex rounded-lg border border-border p-0.5" role="tablist" aria-label="Trip desk">
                 {(["plan", "fares"] as const).map((item) => (
                   <button
                     key={item}
@@ -277,36 +289,13 @@ export function TravelScreen() {
                     {item === "plan" ? "Plan" : "Fares"}
                   </button>
                 ))}
+                </div>
               </div>
             </div>
             {error ? <p className="shrink-0 px-4 py-2 text-sm text-destructive lg:px-5" role="alert">{error}</p> : null}
 
             {desk === "plan" ? (
               <>
-                <div className="flex min-h-80 flex-1 flex-col">
-                  <div className="relative min-h-0 flex-1">
-                    <div className="absolute inset-0">
-                      {payload ? <TripMap places={places} /> : <div className="h-full min-h-72 animate-pulse bg-muted" role="status" />}
-                    </div>
-                  </div>
-                  <ul aria-label="Map legend" className="flex shrink-0 flex-wrap gap-x-4 gap-y-1 border-b border-border px-4 py-2 text-[11px] text-muted-foreground lg:px-5">
-                    {KIND_OPTIONS.map(([kind, label]) => (
-                      <li key={kind} className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full" style={{ backgroundColor: TRIP_KIND_COLORS[kind] }} aria-hidden />
-                        {label}
-                      </li>
-                    ))}
-                    <li className="flex items-center gap-1.5">
-                      <span className="inline-block w-5 border-t-2 border-dotted border-current" aria-hidden />
-                      By air
-                    </li>
-                    <li className="flex items-center gap-1.5">
-                      <span className="inline-block w-5 border-t-2" style={{ borderColor: "#8a8478" }} aria-hidden />
-                      Not by air
-                    </li>
-                    <li className="ml-auto">Scroll to zoom, drag to move</li>
-                  </ul>
-                </div>
                 <form
                   className="grid shrink-0 gap-2 border-b border-border px-4 py-3 lg:px-5"
                   onSubmit={(event) => {
@@ -356,9 +345,9 @@ export function TravelScreen() {
                     </Button>
                   </div>
                 </form>
-                <div className="plan-well scroll-hidden shrink-0 overflow-y-auto px-4 py-4 lg:px-5">
+                <div className="plan-well scroll-hidden min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-5">
                       {places.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No stops yet. Add a city, station, or stay under the map. Leave the day blank until you know when you will be there.</p>
+                        <p className="text-sm text-muted-foreground">No stops yet. Add a city, station, or stay, then open the map to see them. Leave the day blank until you know when you will be there.</p>
                       ) : (
                         <div className="space-y-6">
                           {rows.map((row) =>
@@ -510,6 +499,36 @@ export function TravelScreen() {
           </div>
         </div>
       </main>
+      <Dialog open={mapOpen} onOpenChange={setMapOpen}>
+        <DialogContent className="w-[min(68rem,calc(100%-2rem))] max-w-none gap-0 overflow-hidden bg-popover p-0 sm:max-w-none">
+          <DialogHeader className="px-4 pt-4 pr-12 pb-3">
+            <DialogTitle>Map</DialogTitle>
+            <DialogDescription>{status}</DialogDescription>
+          </DialogHeader>
+          <div className="relative h-[min(68vh,36rem)] bg-muted">
+            <div className="absolute inset-0">
+              {mapOpen && payload ? <TripMap places={places} /> : <div className="h-full animate-pulse bg-muted" role="status" />}
+            </div>
+          </div>
+          <ul aria-label="Map legend" className="flex shrink-0 flex-wrap gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
+            {KIND_OPTIONS.map(([kind, label]) => (
+              <li key={kind} className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full" style={{ backgroundColor: TRIP_KIND_COLORS[kind] }} aria-hidden />
+                {label}
+              </li>
+            ))}
+            <li className="flex items-center gap-1.5">
+              <span className="inline-block w-5 border-t-2 border-dotted border-current" aria-hidden />
+              By air
+            </li>
+            <li className="flex items-center gap-1.5">
+              <span className="inline-block w-5 border-t-2" style={{ borderColor: "#8a8478" }} aria-hidden />
+              Not by air
+            </li>
+            <li className="ml-auto">Scroll to zoom, drag to move</li>
+          </ul>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

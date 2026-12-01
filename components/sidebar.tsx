@@ -3,7 +3,7 @@
 import { Archive, ChevronRight, Compass, Folder, FolderInput, ImageIcon, Menu, Pencil, Plus, Settings, Star, Trash2, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { useAppState } from "@/components/app-state";
 import { runningSessionKey, subscribeRunning } from "@/components/live-flight";
@@ -24,6 +24,55 @@ import { relativeStamp } from "@/lib/format";
 import type { SessionSummary } from "@/lib/types";
 import { cn } from "cn";
 
+function TravelSessionList({
+  sessions,
+  pathname,
+  now,
+  tripQuery,
+  onOpen,
+}: {
+  sessions: SessionSummary[];
+  pathname: string;
+  now: number | null;
+  tripQuery: string | null;
+  onOpen: (id: string) => void;
+}) {
+  const opened = tripQuery || [...sessions].sort((a, b) => a.createdAt - b.createdAt)[0]?.id;
+  return (
+    <ul className="space-y-0.5">
+      {sessions.map((session) => {
+        const active = pathname === "/travel" && session.id === opened;
+        return (
+          <li key={session.id}>
+            <button
+              type="button"
+              onClick={() => onOpen(session.id)}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "block w-full truncate rounded-lg py-1.5 pr-2 pl-7 text-left text-sm",
+                active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/60",
+              )}
+            >
+              {session.title}
+              <span className="mt-0.5 block text-[11px] text-muted-foreground">{relativeStamp(session.updatedAt, now)}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function TravelSessionListFromUrl({
+  onOpen,
+  ...props
+}: Omit<React.ComponentProps<typeof TravelSessionList>, "tripQuery" | "onOpen"> & {
+  onOpen: (id: string, tripQuery: string | null) => void;
+}) {
+  const tripQuery = useSearchParams().get("trip");
+  return <TravelSessionList {...props} tripQuery={tripQuery} onOpen={(id) => onOpen(id, tripQuery)} />;
+}
+
 export function Sidebar({
   open,
   onClose,
@@ -32,7 +81,6 @@ export function Sidebar({
   onClose: () => void;
 }) {
   const pathname = usePathname();
-  const tripQuery = useSearchParams().get("trip");
   const router = useRouter();
   const {
     sessions,
@@ -81,11 +129,11 @@ export function Sidebar({
     }
   }
 
-  function selectSession(id: string, href: "/" | "/travel" = "/") {
+  function selectSession(id: string, href: "/" | "/travel" = "/", currentTrip: string | null = null) {
     setActiveSessionId(id);
     onClose();
     const target = href === "/travel" ? `/travel?trip=${encodeURIComponent(id)}` : "/";
-    if (`${pathname}${href === "/travel" && tripQuery ? `?trip=${tripQuery}` : ""}` !== target) router.push(target);
+    if (`${pathname}${href === "/travel" && currentTrip ? `?trip=${currentTrip}` : ""}` !== target) router.push(target);
   }
 
   async function startTrip() {
@@ -420,28 +468,24 @@ export function Sidebar({
                   {travelVisible.length === 0 ? (
                     <p className="px-7 py-1 text-xs text-muted-foreground">No trips yet.</p>
                   ) : (
-                  <ul className="space-y-0.5">
-                    {travelVisible.map((session) => {
-                      const opened = tripQuery || [...travelVisible].sort((a, b) => a.createdAt - b.createdAt)[0]?.id;
-                      const active = pathname === "/travel" && session.id === opened;
-                      return (
-                        <li key={session.id}>
-                          <button
-                            type="button"
-                            onClick={() => selectSession(session.id, "/travel")}
-                            aria-current={active ? "page" : undefined}
-                            className={cn(
-                              "block w-full truncate rounded-lg py-1.5 pr-2 pl-7 text-left text-sm",
-                              active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/60",
-                            )}
-                          >
-                            {session.title}
-                            <span className="mt-0.5 block text-[11px] text-muted-foreground">{relativeStamp(session.updatedAt, now)}</span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <Suspense
+                    fallback={
+                      <TravelSessionList
+                        sessions={travelVisible}
+                        pathname={pathname}
+                        now={now}
+                        tripQuery={null}
+                        onOpen={(id) => selectSession(id, "/travel")}
+                      />
+                    }
+                  >
+                    <TravelSessionListFromUrl
+                      sessions={travelVisible}
+                      pathname={pathname}
+                      now={now}
+                      onOpen={(id, tripQuery) => selectSession(id, "/travel", tripQuery)}
+                    />
+                  </Suspense>
                   )}
                 </>
               ) : null}

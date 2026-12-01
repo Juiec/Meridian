@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -88,6 +88,32 @@ describe("project workspace", () => {
     detachProject(project.id);
     expect(existsSync(root)).toBe(false);
     expect(getSession(session.id)?.projectId).toBeNull();
+  });
+
+  it("loads skills from a cloned repo .agents folder", async () => {
+    const project = createProject("Repo skills");
+    const skillDir = path.join(project.root, "repo", ".agents", "skills", "ship-check");
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(
+      path.join(skillDir, "SKILL.md"),
+      '---\nname: ship-check\ndescription: "Check the repo before shipping."\n---\nLook at the tests.\n',
+    );
+    const session = createSession();
+    updateSession(session.id, { projectId: project.id });
+
+    const listed = await executeTool("list_skills", "{}", { sessionId: session.id });
+    expect(listed.ok).toBe(true);
+    const skills = listed.skills as Array<{ name: string; path: string }>;
+    const found = skills.find((skill) => skill.name === "ship-check");
+    expect(found?.path.replaceAll("\\", "/")).toBe("repo/.agents/skills/ship-check");
+
+    const viewed = await executeTool("skill_view", JSON.stringify({ name: "ship-check" }), { sessionId: session.id });
+    expect(viewed.ok).toBe(true);
+    expect(viewed.content).toContain("Look at the tests.");
+
+    const unbound = await executeTool("list_skills", "{}", {});
+    const unboundSkills = unbound.skills as Array<{ name: string }>;
+    expect(unboundSkills.some((skill) => skill.name === "ship-check")).toBe(false);
   });
 
   it("clones a local repository into the project folder", async () => {

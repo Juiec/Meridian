@@ -15,7 +15,7 @@ import {
 } from "@/lib/sessions";
 import { getProject } from "@/lib/projects";
 import { resolveTurnCalls } from "@/lib/text-tool-calls";
-import { parseToolArguments, TOOLS, type ToolDefinition } from "@/lib/tools";
+import { parseToolArguments, projectSkillRoots, TOOLS, type ToolDefinition } from "@/lib/tools";
 import { workspaceInstructions } from "@/lib/workspace";
 import type { ToolRoute } from "@/lib/tool-registry";
 import type { StoredMessage, ToolCallRecord } from "@/lib/types";
@@ -61,8 +61,9 @@ export function subagentSystemPrompt(input: {
   task: string;
   summary: string;
   now: Date;
+  projectId?: string | null;
 }): string {
-  const { skills } = discoverSkills();
+  const { skills } = discoverSkills(undefined, projectSkillRoots(input.projectId));
   const memory = background(readEntries("memory"), "memory");
   const user = background(readEntries("user"), "user");
   const backgroundBlocks = [memory, user].filter(Boolean);
@@ -205,7 +206,7 @@ export async function runSubagent(input: {
     messages: visibleMessages(parent),
   });
   const project = parent.projectId ? getProject(parent.projectId) : null;
-  const prompt = [subagentSystemPrompt({ task: request.task, summary, now: new Date() }), workspaceInstructions(project)]
+  const prompt = [subagentSystemPrompt({ task: request.task, summary, now: new Date(), projectId: parent.projectId }), workspaceInstructions(project)]
     .filter(Boolean)
     .join("\n\n");
   const child = createSubagentSession({
