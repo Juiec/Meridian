@@ -104,7 +104,14 @@ const STORED_EXTENSIONS = ["png", "jpg", "webp", "gif", "bin"] as const;
 
 function batchSlotTaken(stamp: string, index: number): boolean {
   const base = batchImageBaseName(stamp, index);
-  return STORED_EXTENSIONS.some((ext) => existsSync(path.join(imagesDir(), `${base}.${ext}`)));
+  return STORED_EXTENSIONS.some((ext) =>
+    existsSync(
+      /* turbopackIgnore: true */ path.join(
+        /* turbopackIgnore: true */ imagesDir(),
+        `${base}.${ext}`,
+      ),
+    ),
+  );
 }
 
 /** One stamp for a batch. If that second is already used, take the next free second. */

@@ -197,7 +197,13 @@ export function updateSkill(name: string, draft: SkillDraft): SkillSource {
   mkdirSync(next, { recursive: true });
   writeAtomic(path.join(next, "SKILL.md"), renderSkillMarkdown(draft));
   writeReferences(next, draft.references);
-  if (current && path.resolve(current) !== path.resolve(next)) assertDeletable(current);
+  if (
+    current &&
+    path.resolve(/* turbopackIgnore: true */ current) !==
+      path.resolve(/* turbopackIgnore: true */ next)
+  ) {
+    assertDeletable(current);
+  }
   return readSkillSource(draft.name);
 }
 

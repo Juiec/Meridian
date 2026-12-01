@@ -17,12 +17,14 @@ const FILES: Record<DocTarget, string> = {
 };
 
 export function docPath(target: DocTarget): string {
-  return path.join(agentDir(), FILES[target]);
+  return path.join(/* turbopackIgnore: true */ agentDir(), FILES[target]);
 }
 
 export function readDoc(target: DocTarget): { text: string; used: number; limit: number } {
   const file = docPath(target);
-  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const text = existsSync(/* turbopackIgnore: true */ file)
+    ? readFileSync(/* turbopackIgnore: true */ file, "utf8")
+    : "";
   return { text, used: text.length, limit: DOC_LIMITS[target] };
 }
 

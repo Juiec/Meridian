@@ -60,7 +60,7 @@ export function splitFrontmatter(raw: string): {
 
 function listFiles(dir: string, base = dir): string[] {
   const out: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  for (const entry of readdirSync(/* turbopackIgnore: true */ dir, { withFileTypes: true })) {
     if (entry.name.startsWith(".")) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) out.push(...listFiles(full, base));
@@ -128,7 +128,7 @@ function loadSkill(dir: string, root: SkillRoot): { skill?: SkillMeta & { body: 
 function walk(root: SkillRoot, found: Array<SkillMeta & { body: string }>, skipped: SkippedSkill[]) {
   if (!existsSync(root.dir)) return;
   const visit = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of readdirSync(/* turbopackIgnore: true */ dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
       const child = path.join(dir, entry.name);
       if (existsSync(path.join(child, "SKILL.md"))) {
@@ -186,7 +186,7 @@ export function repoAgentsRoots(projectRoot: string): ExtraSkillRoot[] {
   add(path.join(root, ".agents"), ".agents");
   let names: string[] = [];
   try {
-    names = readdirSync(root, { withFileTypes: true })
+    names = readdirSync(/* turbopackIgnore: true */ root, { withFileTypes: true })
       .filter(
         (entry) =>
           entry.isDirectory() &&
