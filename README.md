@@ -51,20 +51,37 @@ The same values can come from the environment until you save. A saved profile wi
 ## Chat
 
 - Streaming tokens, a thinking disclosure when the model emits reasoning, and a tool card for every call. Markdown replies have copyable fenced code blocks; generated images and image attachments render inline.
-- The loop keeps going until the model returns text with no tool calls, or after 6 passes. The last pass is forced to answer without tools.
+- The loop keeps going until the model returns text with no tool calls, or after 8 passes. The last pass is forced to answer without tools. A steer can add up to 2 more passes.
 - `delegate` sends one task to a subagent. The subagent starts from a short context summary, does the lookups, and returns only the result. Its tool trace stays out of this chat. A turn can start up to 3 subagents. Ask and Plan modes cannot delegate.
 - While a turn is running, the composer stays open. **Steer** sends a correction into the current turn. Meridian interrupts the model call in progress, keeps any partial answer, and follows the new instruction on the next pass. A running subagent sees the same steer. **Stop** still ends the turn.
 - After the first answer is complete, Meridian names the chat from the user's request and the finished answer. The title appears in the header as soon as it is ready. If naming fails, it falls back to the first message and shows a brief naming note.
 - **Stop** aborts the LM Studio request. Partial text is kept, a “Generation stopped.” note is stored, and unrun tool calls are closed with an error so the next turn stays valid. **Retry** drops the last assistant turn and runs the same user message again.
 - The header model control lists ids from the last successful `GET /v1/models`. If LM Studio is unreachable, that list stays available and a banner says the server is offline. You can still type an id before the first successful check.
-- **Image Studio** sits at the top of the left sidebar and opens on its own, without the current chat. It can generate batches with `gpt-image-2`, choose a preset or custom canvas size, and edit an uploaded PNG/JPEG/WebP. It uses the saved endpoint key from this machine. The results and their prompts are kept in the backend image log.
+- **Image Studio** sits at the top of the left sidebar and opens on its own, without the current chat. It can generate batches with `gpt-image-2`, choose a preset or custom canvas size, edit an uploaded PNG/JPEG/WebP, and attach reference pictures to look at. One request holds 16 pictures, shared by the picture being changed and the references. Each result and each saved image has a download button. The prompt stays on screen while the gallery scrolls. It uses the saved endpoint key from this machine. The results and their prompts are kept in the backend image log.
 - Type `/image` plus a description in any chat. The model calls `image_generate`, which waits for **Generate image** in the transcript. That confirmation uses the Image Studio endpoint and its saved key, with default model `gpt-image-2` when the endpoint offers it, then writes the file under `data/images` and stores a record in SQLite beside the chat logs. The default endpoint and model live in `data/image-settings.json` and are the same pair Image Studio selects. Generated images appear in the transcript and in the Image Studio’s **Saved images** list. `GET /api/images?sessionId=…` lists records; `GET /api/images/<id>` serves the file.
 - Attach text, markdown, code, or a PNG/JPEG/GIF/WebP image. Text is stored with the message and sent to the model as part of the turn. Images are sent as OpenAI-style `image_url` parts when the loaded model supports vision. Files named like `.env`, keys, or pems are refused, and a file that is mostly `KEY=value` lines is refused too.
-- Sessions can be renamed, pinned, archived, searched (title or transcript), exported as Markdown or JSON, and imported from a Meridian JSON export. Deleting a chat does not touch memory. SQLite lives at `data/meridian.sqlite`. Renaming updates the chat header immediately.
+- Sessions can be renamed, pinned, archived, filed into sidebar folders, searched (title or transcript), exported as Markdown or JSON, and imported from a Meridian JSON export. Deleting a chat does not touch memory. SQLite lives at `data/meridian.sqlite`. Renaming updates the chat header immediately.
 - `/name` at the start of a message loads that skill for the model. The transcript stores what you typed. Up to five leading skill tokens are honored. The older `/skill:name` form still works.
-- `/ask` or `/ask-mode` switches the session to Ask mode: Meridian answers with read-only tools and will not write memory, generate images, update the trip, or call MCP or custom tools. `/plan` or `/plan-mode` uses those same tools, then stops with a plan instead of carrying it out. If a missing choice would change the plan, Meridian asks one question with a few directions. Pick one, or type your own answer, and planning continues with that choice. `/agent` returns to Agent mode, where every tool is available. The mode stays until another mode command. Typing `/` opens a menu of modes, skills, and tools. The text after `/` is a case-insensitive regular expression; an unfinished pattern is matched literally.
+- `/ask` or `/ask-mode` switches the session to Ask mode: Meridian answers with read-only tools and will not write memory, generate images, update the trip, write project files, run commands, or call MCP or custom tools. `/plan` or `/plan-mode` uses those same tools, then stops with a plan instead of carrying it out. If a missing choice would change the plan, Meridian asks one question with a few directions. Pick one, or type your own answer, and planning continues with that choice. `/agent` returns to Agent mode, where every tool is available. The mode stays until another mode command. Typing `/` opens a menu of modes, skills, and tools. The text after `/` is a case-insensitive regular expression; an unfinished pattern is matched literally.
 - When the visible history passes about 18,000 characters and there are more than two turns, older turns are summarized. The transcript shows a compaction note. The full messages stay in SQLite. The summary is what the model sees. Skill index changes are refreshed in existing chats on the next message; compaction also rebuilds the full system prompt from disk.
 - The chat and trip headers show an approximate token count for the next request (prompt, history, and tools). When the host reports a context window, the count is shown against that limit. **Clean context** drops stored thinking. On a trip it also folds the lookup trace away and leaves the day being refined, the day before it, and at most two days after, each with its site description. Other days stay on the map.
+
+## Projects
+
+The sidebar **Projects** tab is a list of folders the model can work in. **Create project** makes a folder under `data/projects/`. **Link folder** points at a folder that already exists on this machine. The list is `data/projects.json`. Forgetting a linked folder removes it from the list and leaves the files. Forgetting a project Meridian created deletes that folder.
+
+**Work here** binds the open chat to that project. The header shows the name. With no project bound, the workspace tools return an error and ask you to choose one.
+
+| Tool | What it does |
+| --- | --- |
+| `workspace_list` | List files inside the project. Paths that leave the folder are refused. |
+| `workspace_read` | Read a text file. Secret filenames and binary files are refused. |
+| `workspace_write` | Create or replace a text file. Agent mode only. |
+| `workspace_run` | Run a command in that folder. Agent mode only. It times out after 60 seconds. |
+
+Ask and Plan can list and read. They cannot write files or run commands. A bracket mention such as `[Name/file]` is a file in a saved project. Its text is included with the message when it can be read.
+
+A project can clone an `https` git URL into its folder (`git clone --depth 1`). The URL cannot contain a username or password. Git has to be installed on the machine. The clone times out after 3 minutes, and a failed clone is removed.
 
 ## Skills
 
@@ -144,7 +161,7 @@ A save that would pass the limit returns an error and leaves the file unchanged.
 
 ## Tools
 
-Skills and tools are different. A skill is a prompt playbook: the model sees a short index, then loads the procedure with `skill_view` or `/name`. A tool is a function the model can call. Built-in tools are `memory`, `skill_view`, `list_skills`, `delegate`, `fetch_url`, `current_time`, and the `travel_*` lookups below. MCP tools and custom HTTP tools join that same list. Their calls show up in the same tool cards in the transcript. The settings catalog lists every name the next turn can call.
+Skills and tools are different. A skill is a prompt playbook: the model sees a short index, then loads the procedure with `skill_view` or `/name`. A tool is a function the model can call. Built-in tools are `memory`, `skill_view`, `list_skills`, `skill_write`, `delegate`, `fetch_url`, `current_time`, `image_generate`, the `workspace_*` tools above, and the `travel_*` lookups below. MCP tools and custom HTTP tools join that same list. Their calls show up in the same tool cards in the transcript. The settings catalog lists every name the next turn can call.
 
 The browser never talks to an MCP server or a webhook. Settings and the desk ask this Next.js server, and the server connects.
 
@@ -177,6 +194,7 @@ If the name collides with a built-in or another tool already in the list, Meridi
 Meridian assumes it is running on your machine, for you. Do not expose port 43123 to the internet.
 
 - stdio servers are arbitrary commands. Only add servers you trust. The process runs as the same user as the app.
+- `workspace_run` is an arbitrary command in the bound project folder, and it runs as the same user as the app. Only bind folders you trust. Environment variables whose names look like keys, tokens, secrets, or passwords are removed before the command starts. `workspace_write` can create or replace files inside that folder. Paths that leave the project are refused, and secret filenames are refused.
 - Custom tools may call localhost and private addresses. That is deliberate, so a webhook on your machine works. `fetch_url` still refuses those addresses. Webhook redirects are checked again, metadata addresses such as `169.254.169.254` are blocked, and headers are dropped if a redirect leaves the original host.
 - Do not put secrets in a URL. Put them in environment variables or headers. Those values live under `data/`, which is gitignored, and are not included in API responses.
 - Inside Docker, a stdio command has to exist in the image (or a mounted path). `node scripts/demo-mcp.mjs` works because the image includes Node and this repo. A server on the host is reachable at `http://host.docker.internal:<port>/…`.
@@ -184,7 +202,7 @@ Meridian assumes it is running on your machine, for you. Do not expose port 4312
 
 ## Travel Planner
 
-**Travel Planner** opens on its own. Ordinary chat is not part of that screen. The trip conversation sits on the left and the map, itinerary, route distances, and fare checks sit on the right. The conversation uses a saved endpoint. The header can switch that host and model. If the stored model is no longer offered by its endpoint, the conversation follows the active saved endpoint and that endpoint's model. You can leave stops unscheduled or assign any trip day from 1 to 365. Scroll over the map to zoom and drag to pan. The travel tools are also available to the model from an ordinary chat when useful. Meridian is told not to invent coordinates, weather, distances, or fares, and not to assume a home city.
+**Travel Planner** opens on its own. Ordinary chat is not part of that screen. **New trip** starts another one. The trip conversation sits on the left and the map, itinerary, route distances, and fare checks sit on the right. **Export PDF** downloads that trip’s itinerary, route, and day notes. The conversation uses a saved endpoint. The header can switch that host and model. If the stored model is no longer offered by its endpoint, the conversation follows the active saved endpoint and that endpoint's model. You can leave stops unscheduled or assign any trip day from 1 to 365. Scroll over the map to zoom and drag to pan. The travel tools are also available to the model from an ordinary chat when useful. Meridian is told not to invent coordinates, weather, distances, or fares, and not to assume a home city.
 
 The map is [Leaflet](https://leafletjs.com/) with [OpenStreetMap](https://www.openstreetmap.org/copyright) tiles. No Google key. Pin a place by name and Meridian geocodes it, or let `travel_plan` do that from chat. Markers are colored by kind (destination, stay, place, transit). Places on the same day are joined by a straight line. Legs list straight-line kilometers and, when the public router answers, road distance and minutes.
 
@@ -210,7 +228,7 @@ To use another source, set a public HTTPS URL. Meridian POSTs `{ from, to, date,
 | `TRAVEL_PRICE_URL` | Optional search endpoint. Blank uses illustrative quotes. |
 | `TRAVEL_PRICE_API_KEY` | Optional bearer token for that URL only. |
 
-The Travel page can save the same two fields. They override the environment and live in `data/travel-settings.json`, which is gitignored. The browser receives a masked hint (`••••` plus the last four characters), never the key. The trip itself is `data/travel-plan.json`, one current plan, up to 40 places. Meridian does not complete a booking or take payment.
+The Travel page can save the same two fields. They override the environment and live in `data/travel-settings.json`, which is gitignored. The browser receives a masked hint (`••••` plus the last four characters), never the key. Each trip is a file in `data/trips/<id>.json`, up to 40 places, with optional notes per day. `data/travel-plan.json` only seeds the original trip. Meridian does not complete a booking or take payment.
 
 ## Architecture
 
@@ -226,12 +244,13 @@ Hermes and Pi ideas, and where they live here:
 | Compaction that keeps the original transcript | `lib/compact.ts`. Summary and boundary seq are columns on the session. Messages stay in SQLite. |
 | Session tree / persistence | `lib/sessions.ts` and `lib/db.ts` (`node:sqlite`). This version stores a single active branch per chat, not Pi’s full message tree. Generated images get an `images` row plus a file in `data/images` (`lib/image-store.ts`, `lib/image-generator.ts`). |
 | Server-side tools only | `app/api/chat/route.ts` runs the loop. `fetch_url` (`lib/fetch-url.ts`, `lib/net.ts`) refuses loopback, private, link-local, Tailscale CGNAT, and encoded or leading-zero numeric hosts. |
-| MCP client and custom tools | `lib/mcp-runtime.ts` connects stdio, streamable HTTP, and SSE. `lib/custom-tools.ts` calls webhooks. `lib/tool-registry.ts` merges them with built-ins without letting either replace `memory`, `skill_view`, `list_skills`, `skill_write`, `fetch_url`, `current_time`, or `travel_*`. |
-| Travel lookups and the trip map | `lib/travel.ts` calls Open-Meteo, Nominatim, and OSRM. `lib/travel-math.ts` is the haversine and illustrative fare math. `lib/travel-store.ts` stores the plan and price URL. `components/travel-screen.tsx` and `components/trip-map.tsx` are the page and Leaflet map. |
+| MCP client and custom tools | `lib/mcp-runtime.ts` connects stdio, streamable HTTP, and SSE. `lib/custom-tools.ts` calls webhooks. `lib/tool-registry.ts` merges them with built-ins without letting either replace a built-in name, including `memory`, `skill_view`, `list_skills`, `skill_write`, `fetch_url`, `current_time`, `image_generate`, `workspace_*`, or `travel_*`. |
+| Travel lookups and the trip map | `lib/travel.ts` calls Open-Meteo, Nominatim, and OSRM. `lib/travel-math.ts` is the haversine and illustrative fare math. `lib/travel-store.ts` stores each plan and the price URL. `lib/trip-pdf.ts` builds the export. `components/travel-screen.tsx` and `components/trip-map.tsx` are the page and Leaflet map. |
+| Project folder bound to a chat | `lib/projects.ts` stores the list in `data/projects.json`. `lib/workspace.ts` lists, reads, writes, and runs inside that folder. |
 
 `agent/AGENTS.md` is the model’s project context.
 
-Built-in tools: `memory`, `skill_view`, `list_skills`, `skill_write`, `delegate`, `fetch_url`, `current_time`, `image_generate`, `travel_geocode`, `travel_weather`, `travel_places`, `travel_route`, `travel_prices`, and `travel_plan`. MCP and custom tools are added beside them at request time. `delegate` (`lib/subagent.ts`, `lib/context-summary.ts`) runs a child session whose prompt is the task plus a bounded summary. The parent tool result is that answer, not the child transcript. Child sessions use purpose `subagent` and stay out of the chat list. Deleting the parent chat deletes them.
+Built-in tools: `memory`, `skill_view`, `list_skills`, `skill_write`, `delegate`, `fetch_url`, `current_time`, `image_generate`, `workspace_list`, `workspace_read`, `workspace_write`, `workspace_run`, `travel_geocode`, `travel_weather`, `travel_places`, `travel_route`, `travel_prices`, and `travel_plan`. MCP and custom tools are added beside them at request time. `delegate` (`lib/subagent.ts`, `lib/context-summary.ts`) runs a child session whose prompt is the task plus a bounded summary. The parent tool result is that answer, not the child transcript. Child sessions use purpose `subagent` and stay out of the chat list. Deleting the parent chat deletes them.
 
 ## Docker
 

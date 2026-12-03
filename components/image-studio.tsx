@@ -322,9 +322,9 @@ export function ImageStudio() {
         </Link>
       </header>
 
-      <div className="@container/studio min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto grid min-h-full max-w-[1600px] grid-cols-1 @min-[760px]/studio:grid-cols-[minmax(19rem,24rem)_minmax(0,1fr)]">
-          <section aria-label="Image settings" className="border-b border-border p-5 md:p-7 @min-[760px]/studio:border-r @min-[760px]/studio:border-b-0">
+      <div className="@container/studio min-h-0 flex-1 overflow-hidden">
+        <div className="mx-auto grid h-full min-h-0 max-w-[1600px] grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] @min-[760px]/studio:grid-cols-[minmax(19rem,24rem)_minmax(0,1fr)] @min-[760px]/studio:grid-rows-1">
+          <section aria-label="Image settings" className="scroll-hidden min-h-0 overflow-y-auto border-b border-border p-5 md:p-7 @min-[760px]/studio:border-r @min-[760px]/studio:border-b-0">
                 <label htmlFor="image-prompt-v3" className="mb-2 block text-sm font-medium">Prompt</label>
                 <Textarea id="image-prompt-v3" value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={4} maxLength={32_000} placeholder="Describe the picture." className="min-h-28 resize-y rounded-xl border-border bg-card p-3 leading-6 shadow-none" />
                 <div className="mt-5 grid grid-cols-2 gap-3">
@@ -338,7 +338,12 @@ export function ImageStudio() {
                   </div>
                 ) : null}
                 <div className="mt-4">
-                  <label htmlFor="edit-image-v3" className="text-sm font-medium">Picture to change</label>
+                  <div className="flex items-center justify-between gap-3">
+                    <label htmlFor="edit-image-v3" className="text-sm font-medium">Picture to change</label>
+                    <button type="button" disabled={busy || !editImage} onClick={() => selectEditImage(null)} className="inline-flex items-center rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50">
+                      Clear picture
+                    </button>
+                  </div>
                   <input id="edit-image-v3" ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { selectEditImage(event.target.files?.[0] ?? null); event.target.value = ""; }} />
                   <button type="button" disabled={busy} onClick={() => fileInput.current?.click()} className="mt-2 flex min-h-14 w-full items-center gap-3 rounded-xl border border-dashed border-copper/40 p-2 text-left hover:border-copper disabled:opacity-50">
                     {editImage && editPreview ? (
@@ -361,7 +366,9 @@ export function ImageStudio() {
                     <input id="reference-images-v3" ref={referenceInput} type="file" accept="image/png,image/jpeg,image/webp" multiple className="sr-only" onChange={(event) => { addReferences(event.target.files); event.target.value = ""; }} />
                     <div className="mt-3 flex items-center justify-between gap-3">
                       <button type="button" disabled={busy} onClick={() => referenceInput.current?.click()} className="inline-flex items-center gap-2 rounded-lg border border-sage/50 px-3 py-2 text-sm text-sage hover:bg-sage/10 disabled:opacity-50"><Plus className="size-4" /> Add pictures</button>
-                      {references.length > 0 ? <button type="button" disabled={busy} onClick={clearReferences} className="text-xs text-muted-foreground underline-offset-2 hover:underline disabled:opacity-50">Clear</button> : null}
+                      <button type="button" disabled={busy || references.length === 0} onClick={clearReferences} className="inline-flex items-center rounded-lg border border-border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50">
+                        Clear references
+                      </button>
                     </div>
                     {references.length > 0 ? (
                       <ul className="mt-3 flex flex-wrap gap-2">
@@ -385,7 +392,7 @@ export function ImageStudio() {
                 <Button type="button" size="lg" className="mt-5 h-11 w-full rounded-xl" disabled={busy || !selectedEndpoint || !selectedEndpoint.baseUrl || !model || !prompt.trim()} onClick={() => void generate()}>{busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}{busy ? "Making your image…" : actionLabel}</Button>
           </section>
 
-          <section aria-label="Image results" className="flex min-h-[32rem] flex-col p-5 md:p-8 @min-[760px]/studio:min-h-0">
+          <section aria-label="Image results" className="scroll-hidden min-h-0 overflow-y-auto p-5 md:p-8">
             {images.length > 0 ? (
               <>
               <div className="flex items-center justify-between gap-3">

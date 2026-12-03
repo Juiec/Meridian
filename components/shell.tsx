@@ -29,7 +29,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         ) : null}
         <div className="flex min-h-0 min-w-0 flex-1">
           <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", home && "hidden")}>
-            {home ? null : children}
+            {children}
           </div>
           <section aria-label="Chat" className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !home && "hidden")}>
             <ChatScreen />
