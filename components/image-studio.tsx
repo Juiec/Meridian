@@ -52,6 +52,7 @@ type StoredImage = {
   model: string;
   sessionTitle: string | null;
   mediaType: string;
+  fileName: string | null;
   createdAt: number;
 };
 
@@ -395,17 +396,14 @@ export function ImageStudio() {
                 {images.map((image, index) => {
                   const source = image.b64_json ? `data:image/png;base64,${image.b64_json}` : image.url!;
                   return (
-                    <article key={`${index}-${source.slice(0, 40)}`} className="group relative overflow-hidden rounded-xl border border-border bg-card">
+                    <article key={`${index}-${source.slice(0, 40)}`} className="relative overflow-hidden rounded-xl border border-border bg-card">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={source} alt={image.revised_prompt || `Generated image ${index + 1}`} className="aspect-square w-full object-contain" />
-                      <a
+                      <DownloadImage
                         href={source}
-                        download={image.fileName || `${batchImageBaseName(batchStamp || batchFileStamp(), index)}.png`}
-                        className="absolute right-2 bottom-2 inline-flex size-9 items-center justify-center rounded-lg border border-border bg-background text-foreground opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
-                        aria-label={`Download image ${index + 1}`}
-                      >
-                        <ArrowDownToLine className="size-4" />
-                      </a>
+                        fileName={image.fileName || `${batchImageBaseName(batchStamp || batchFileStamp(), index)}.png`}
+                        label={`Download image ${index + 1}`}
+                      />
                     </article>
                   );
                 })}
@@ -433,15 +431,22 @@ export function ImageStudio() {
                 <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
                   {savedImages.map((image) => (
                     <article key={image.id} className="overflow-hidden rounded-xl border border-border bg-card">
-                      <a href={image.url} target="_blank" rel="noreferrer" className="block">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={image.url}
-                          alt={image.prompt}
-                          loading="lazy"
-                          className="aspect-square w-full object-contain"
+                      <div className="relative">
+                        <a href={image.url} target="_blank" rel="noreferrer" className="block">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={image.url}
+                            alt={image.prompt}
+                            loading="lazy"
+                            className="aspect-square w-full object-contain"
+                          />
+                        </a>
+                        <DownloadImage
+                          href={image.url}
+                          fileName={image.fileName || `meridian-${image.id.slice(0, 8)}.png`}
+                          label={`Download ${image.prompt}`}
                         />
-                      </a>
+                      </div>
                       <div className="space-y-1 px-2.5 py-2">
                         <p className="line-clamp-2 text-xs leading-4" title={image.prompt}>{image.prompt}</p>
                         <p className="truncate text-xs text-muted-foreground">
@@ -461,5 +466,18 @@ export function ImageStudio() {
         </div>
       </div>
     </div>
+  );
+}
+
+function DownloadImage({ href, fileName, label }: { href: string; fileName: string; label: string }) {
+  return (
+    <a
+      href={href}
+      download={fileName}
+      aria-label={label}
+      className="absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground"
+    >
+      <ArrowDownToLine className="size-4" />
+    </a>
   );
 }

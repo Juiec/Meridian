@@ -46,6 +46,7 @@ export function Transcript({
   onConfirmImage,
   empty,
   pendingToolCallId,
+  endPad = false,
 }: {
   messages: StoredMessage[];
   live: { parts: LivePart[]; status: string } | null;
@@ -58,6 +59,7 @@ export function Transcript({
   onConfirmImage?: (toolCallId: string) => Promise<void>;
   empty: React.ReactNode;
   pendingToolCallId?: string | null;
+  endPad?: boolean;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -87,7 +89,7 @@ export function Transcript({
       }}
       className="scroll-hidden min-h-0 flex-1 overflow-y-auto"
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 md:px-6">
+      <div className={cn("mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 md:px-6", endPad && "pb-64")}>
         {compactedSummary ? (
           <CompactionNote
             summary={compactedSummary}

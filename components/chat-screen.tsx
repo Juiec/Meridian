@@ -842,25 +842,20 @@ export function ChatScreen({
             {health?.stale ? " The last model list is still available." : ""}
           </p>
         ) : null}
-        {pinnedQuestion ? (
-          <div className="border-b border-border bg-background px-4 py-3 md:px-6">
-            <div className="mx-auto w-full max-w-3xl">
-              <QuestionCard part={pinnedQuestion} onAnswer={!running ? chooseDirection : undefined} />
-            </div>
-          </div>
-        ) : null}
-        <Transcript
-          messages={threadMessages}
-          live={ownsThread ? live : null}
-          thinkingKey={flight ? `${flight.sessionId}:${flight.startedAt}` : undefined}
-          compactedSummary={threadDetail?.compactedSummary ?? null}
-          foldedThroughSeq={foldedThroughSeq}
-          loading={Boolean(activeSessionId) && !ownsThread && !threadError}
-          error={threadError}
-          pendingToolCallId={pendingId}
-          onRetry={() => {
-            if (activeSessionId) void load(activeSessionId);
-          }}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <Transcript
+            messages={threadMessages}
+            live={ownsThread ? live : null}
+            thinkingKey={flight ? `${flight.sessionId}:${flight.startedAt}` : undefined}
+            compactedSummary={threadDetail?.compactedSummary ?? null}
+            foldedThroughSeq={foldedThroughSeq}
+            loading={Boolean(activeSessionId) && !ownsThread && !threadError}
+            error={threadError}
+            pendingToolCallId={pendingId}
+            endPad={Boolean(pinnedQuestion)}
+            onRetry={() => {
+              if (activeSessionId) void load(activeSessionId);
+            }}
           onConfirmImage={async (toolCallId) => {
             if (!activeSessionId) return;
             const data = await readJson<{ content: string }>(
@@ -892,7 +887,21 @@ export function ChatScreen({
               />
             )
           }
-        />
+          />
+          {pinnedQuestion ? (
+            <div className="pointer-events-none absolute inset-0 z-20">
+              <div className="question-hover-veil backdrop-blur-[5px]" aria-hidden />
+              <div className="pointer-events-auto absolute inset-x-0 bottom-0 flex justify-center px-4 pb-4 md:px-6">
+                <QuestionCard
+                  key={pinnedQuestion.id}
+                  part={pinnedQuestion}
+                  onAnswer={!running ? chooseDirection : undefined}
+                  className="w-full max-w-sm"
+                />
+              </div>
+            </div>
+          ) : null}
+        </div>
         {shownError ? (
           <p className="mx-auto w-full max-w-3xl px-4 pb-2 text-sm text-destructive md:px-6">{shownError}</p>
         ) : null}
