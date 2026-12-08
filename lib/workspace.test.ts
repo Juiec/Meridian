@@ -13,6 +13,7 @@ import { executeTool } from "@/lib/tools";
 import {
   cloneGit,
   cloneIntoProject,
+  editProjectLines,
   expandProjectMentions,
   readProjectFile,
   repoDirName,
@@ -80,6 +81,46 @@ describe("project workspace", () => {
     expect(String(echoed.output)).not.toContain(marker);
 
     expect(expandProjectMentions("look at [Demo/src/app.ts]", project.id)).toContain("export const n = 1");
+
+    const source = ["alpha", "beta", "gamma", "delta"].join("\n") + "\n";
+    expect(writeProjectFile(project.id, "src/lines.ts", source).ok).toBe(true);
+    const swapped = editProjectLines(project.id, "src/lines.ts", 2, 3, "beta-two\nmiddle");
+    expect(swapped.ok).toBe(true);
+    expect(readFileSync(path.join(project.root, "src", "lines.ts"), "utf8").replace(/\r\n/g, "\n")).toBe(
+      "alpha\nbeta-two\nmiddle\ndelta\n",
+    );
+    const windowed = readProjectFile(project.id, "src/lines.ts", { startLine: 2, endLine: 3 });
+    expect(windowed.content).toBe("2|beta-two\n3|middle");
+    expect(windowed.totalLines).toBe(4);
+
+    const long = Array.from({ length: 800 }, (_, index) => `row ${index + 1}`).join("\n") + "\n";
+    expect(writeProjectFile(project.id, "src/long.ts", long).ok).toBe(true);
+    const page = await executeTool(
+      "workspace_read",
+      JSON.stringify({ path: "src/long.ts", start_line: 790 }),
+      { sessionId: session.id },
+    );
+    expect(page.ok).toBe(true);
+    expect(String(page.content)).toContain("790|row 790");
+    expect(String(page.content)).toContain("800|row 800");
+    expect(page.totalLines).toBe(800);
+
+    const edited = await executeTool(
+      "workspace_edit",
+      JSON.stringify({ path: "src/long.ts", start_line: 800, content: "row last" }),
+      { sessionId: session.id },
+    );
+    expect(edited.ok).toBe(true);
+    expect(readFileSync(path.join(project.root, "src", "long.ts"), "utf8")).toContain("row last");
+
+    const blockedEdit = await executeAgentTool(
+      "workspace_edit",
+      JSON.stringify({ path: "src/lines.ts", start_line: 1, content: "nope" }),
+      {},
+      { sessionId: session.id, mode: "ask" },
+    );
+    expect(blockedEdit.ok).toBe(false);
+    expect(String(blockedEdit.error)).toMatch(/Ask mode/);
     expect(repoDirName("https://github.com/acme/vision-trainer.git")).toBe("vision-trainer");
     await expect(cloneIntoProject(project.id, "file:///tmp/repo")).rejects.toThrow(/https/);
 

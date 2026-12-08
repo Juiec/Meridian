@@ -12,6 +12,8 @@ export type ResolvedSettings = {
   apiKey: string;
   model: string;
   models: string[];
+  reasoningTokens: number | null;
+  answerTokens: number | null;
 };
 
 export type EndpointInput = {
@@ -21,6 +23,8 @@ export type EndpointInput = {
   model: string;
   apiKey?: string;
   clearApiKey?: boolean;
+  reasoningTokens?: number | null;
+  answerTokens?: number | null;
 };
 
 type Profile = {
@@ -29,6 +33,8 @@ type Profile = {
   baseUrl: string;
   model: string;
   models: string[];
+  reasoningTokens: number | null;
+  answerTokens: number | null;
 };
 
 type LegacyEndpoint = Profile & { apiKey?: string };
@@ -94,6 +100,23 @@ function modelList(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
 }
 
+const TOKEN_BUDGET_MAX = 1_048_576;
+
+/** Blank clears the budget. A stored or typed value must be a whole number in range. */
+export function parseTokenBudget(value: unknown, label: string): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim()) : NaN;
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > TOKEN_BUDGET_MAX) {
+    throw new Error(`${label} must be a whole number from 1 to ${TOKEN_BUDGET_MAX.toLocaleString("en-US")}, or blank.`);
+  }
+  return parsed;
+}
+
+function storedTokenBudget(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > TOKEN_BUDGET_MAX) return null;
+  return value;
+}
+
 function profileFrom(raw: LegacyEndpoint, fallbackId = "default"): Profile {
   const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : fallbackId;
   const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : "Default endpoint";
@@ -103,11 +126,21 @@ function profileFrom(raw: LegacyEndpoint, fallbackId = "default"): Profile {
     baseUrl: normalizeBaseUrl(raw.baseUrl ?? ""),
     model: (raw.model ?? "").trim(),
     models: modelList(raw.models),
+    reasoningTokens: storedTokenBudget(raw.reasoningTokens),
+    answerTokens: storedTokenBudget(raw.answerTokens),
   };
 }
 
 function writeProfiles(profiles: Profile[], activeEndpointId: string) {
-  const endpoints = profiles.map(({ id, name, baseUrl, model, models }) => ({ id, name, baseUrl, model, models }));
+  const endpoints = profiles.map((profile) => ({
+    id: profile.id,
+    name: profile.name,
+    baseUrl: profile.baseUrl,
+    model: profile.model,
+    models: profile.models,
+    ...(profile.reasoningTokens ? { reasoningTokens: profile.reasoningTokens } : {}),
+    ...(profile.answerTokens ? { answerTokens: profile.answerTokens } : {}),
+  }));
   writeAtomic(endpointsPath(), `${JSON.stringify({ activeEndpointId, endpoints }, null, 2)}\n`);
 }
 
@@ -154,7 +187,15 @@ function splitLegacy(file: LegacyFile): { profiles: Profile[]; secrets: SecretMa
   const apiKey = "apiKey" in file ? (file.apiKey ?? "").trim() : (process.env.LM_STUDIO_API_KEY ?? "").trim();
   const model = "model" in file ? (file.model ?? "").trim() : (process.env.MODEL ?? "").trim();
   return {
-    profiles: [{ id: "default", name: "Default endpoint", baseUrl, model, models: modelList(file.models) }],
+    profiles: [{
+      id: "default",
+      name: "Default endpoint",
+      baseUrl,
+      model,
+      models: modelList(file.models),
+      reasoningTokens: null,
+      answerTokens: null,
+    }],
     secrets: apiKey ? { default: apiKey } : {},
     activeEndpointId: "default",
   };
@@ -170,6 +211,8 @@ function envBootstrap(): Loaded {
         baseUrl: normalizeBaseUrl(process.env.LM_STUDIO_BASE_URL ?? ""),
         model: (process.env.MODEL ?? "").trim(),
         models: [],
+        reasoningTokens: null,
+        answerTokens: null,
       },
     ],
     secrets: apiKey ? { default: apiKey } : {},
@@ -216,6 +259,8 @@ function resolved(loaded: Loaded): ResolvedSettings[] {
     apiKey: loaded.secrets[profile.id] ?? "",
     model: profile.model,
     models: [...new Set(profile.models.filter(Boolean))],
+    reasoningTokens: profile.reasoningTokens,
+    answerTokens: profile.answerTokens,
   }));
 }
 
@@ -272,6 +317,8 @@ export function toPublicSettings(settings: ResolvedSettings): PublicSettings {
     apiKeySet: endpoint.apiKey.length > 0,
     apiKeyHint: keyHint(endpoint.apiKey),
     models: endpoint.models,
+    reasoningTokens: endpoint.reasoningTokens,
+    answerTokens: endpoint.answerTokens,
   }));
   return {
     endpointId: settings.endpointId,
@@ -306,6 +353,8 @@ export function saveEndpointProfiles(input: EndpointInput[], selectedEndpointId:
       baseUrl: normalizeBaseUrl(item.baseUrl),
       model: item.model.trim().slice(0, 200),
       models: previous?.models ?? [],
+      reasoningTokens: parseTokenBudget(item.reasoningTokens, "Reasoning tokens"),
+      answerTokens: parseTokenBudget(item.answerTokens, "Answer tokens"),
     });
     if (apiKey) secrets[id] = apiKey;
   }

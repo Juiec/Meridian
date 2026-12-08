@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { runTurn } from "@/lib/agent";
 import type { CompletionDelta, CompletionRequest } from "@/lib/lmstudio";
 import { createSkill } from "@/lib/skill-store";
-import { createSession, createTripPlan, deleteSession, getSession, insertMessage, listMessages, listSessions, sessionMarkdown } from "@/lib/sessions";
+import { createSession, createTripPlan, deleteSession, getSession, insertMessage, listMessages, listSessions, sessionMarkdown, updateSession } from "@/lib/sessions";
 import { readTripArea } from "@/lib/travel-store";
 import { makeHome } from "@/lib/test-home";
 import type { AgentEvent } from "@/lib/types";
@@ -306,6 +306,25 @@ describe("agent loop", () => {
     expect(after?.compactedSummary).toBe("They discussed four long turns.");
     expect(after?.systemPrompt).not.toBe(before);
     expect(after?.systemPrompt).toContain("# Skills index");
+  });
+
+  it("leaves older turns in the prompt when compaction is off", async () => {
+    const session = createSession();
+    updateSession(session.id, { compactionEnabled: false });
+    for (let turn = 0; turn < 4; turn += 1) {
+      insertMessage({ sessionId: session.id, role: "user", content: `turn ${turn} ${"q".repeat(5000)}` });
+      insertMessage({ sessionId: session.id, role: "assistant", content: `reply ${turn} ${"a".repeat(1500)}` });
+    }
+    const events: AgentEvent[] = [];
+    await runTurn({
+      sessionId: session.id,
+      content: "Continue from here.",
+      emit: (event) => events.push(event),
+      complete: scripted(() => [{ type: "text", text: "Continuing." }, { type: "finish", reason: "stop" }]),
+    });
+    expect(events.some((event) => event.type === "compaction")).toBe(false);
+    expect(getSession(session.id)?.compactedSummary).toBeNull();
+    expect(getSession(session.id)?.compactionEnabled).toBe(false);
   });
 
   it("keeps Ask mode read-only and rejects a memory write", async () => {

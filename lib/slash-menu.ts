@@ -59,6 +59,21 @@ export function filterSlashItems(query: string, items: SlashItem[]): SlashItem[]
   return items.filter((item) => pattern.test(item.name) || pattern.test(item.description));
 }
 
+/** Drop a leading `/ask`, `/plan`, or `/agent`, leaving the rest of the draft. */
+export function stripLeadingMode(draft: string): string {
+  const indent = draft.match(/^\s*/)?.[0] ?? "";
+  let rest = draft.slice(indent.length);
+  let guard = 0;
+  while (guard < 5) {
+    const match = rest.match(LEADING_MODE);
+    if (!match) break;
+    rest = rest.slice(match[0].length);
+    guard += 1;
+  }
+  const body = rest.replace(/^\s+/, "");
+  return body ? `${indent}${body}` : "";
+}
+
 /** Replace a leading mode token, or add one, without touching the rest of the draft. */
 export function setLeadingMode(draft: string, mode: ChatMode): string {
   const indent = draft.match(/^\s*/)?.[0] ?? "";
@@ -81,11 +96,12 @@ export function applySlashSelection(
   item: SlashItem,
 ): { text: string; caret: number } {
   if (item.kind === "mode" && (item.name === "agent" || item.name === "ask" || item.name === "plan")) {
-    const without = draft.slice(0, tokenStart) + draft.slice(caret);
-    const text = setLeadingMode(without, item.name);
-    const marker = `/${item.name} `;
-    const at = text.indexOf(marker);
-    return { text, caret: at === -1 ? text.length : at + marker.length };
+    let left = draft.slice(0, tokenStart);
+    let right = draft.slice(caret);
+    if (left.endsWith(" ") && (right.startsWith(" ") || right === "")) left = left.slice(0, -1);
+    if (left === "") right = right.replace(/^\s+/, "");
+    const text = stripLeadingMode(left + right);
+    return { text, caret: Math.min(left.length, text.length) };
   }
   const text = draft.slice(0, tokenStart) + item.insert + draft.slice(caret);
   return { text, caret: tokenStart + item.insert.length };

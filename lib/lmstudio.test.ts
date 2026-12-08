@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { parseSseEvent, streamCompletion } from "@/lib/lmstudio";
+import { completionBody, parseSseEvent, streamCompletion } from "@/lib/lmstudio";
 import { TOOLS } from "@/lib/tools";
 
 let server: Server | null = null;
@@ -27,6 +27,31 @@ function listen(handler: (req: IncomingMessage, res: ServerResponse) => void): P
 }
 
 describe("LM Studio client", () => {
+  it("sends a thinking budget and a separate answer cap", () => {
+    const body = completionBody({
+      baseUrl: "http://127.0.0.1:47831/v1",
+      model: "qwen4",
+      messages: [{ role: "user", content: "hi" }],
+      reasoningTokens: 262_144,
+      answerTokens: 131_072,
+    });
+    expect(body.reasoning_budget_tokens).toBe(262_144);
+    expect(body.max_tokens).toBe(131_072);
+  });
+
+  it("keeps a short utility call on its own token cap", () => {
+    const body = completionBody({
+      baseUrl: "http://127.0.0.1:47831/v1",
+      model: "qwen4",
+      messages: [{ role: "user", content: "hi" }],
+      reasoningTokens: 262_144,
+      answerTokens: 131_072,
+      maxTokens: 40,
+    });
+    expect(body.max_tokens).toBe(40);
+    expect(body.reasoning_budget_tokens).toBeUndefined();
+  });
+
   it("parses streamed text and tool-call deltas", () => {
     const events = parseSseEvent(
       `data: ${JSON.stringify({

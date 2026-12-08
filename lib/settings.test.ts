@@ -75,6 +75,49 @@ describe("settings", () => {
     expect(JSON.stringify(publicSettings)).not.toContain("cloud-secret-value");
   });
 
+  it("stores a reasoning budget and an answer budget on one endpoint", () => {
+    saveEndpointProfiles(
+      [
+        {
+          id: "default",
+          name: "Qwen4",
+          baseUrl: "http://127.0.0.1:47831/v1",
+          model: "qwen4",
+          reasoningTokens: 262_144,
+          answerTokens: 131_072,
+        },
+        { id: "cloud", name: "Cloud host", baseUrl: "https://models.example/v1", model: "gpt" },
+      ],
+      "default",
+    );
+    expect(getSettings("default")).toMatchObject({ reasoningTokens: 262_144, answerTokens: 131_072 });
+    expect(getSettings("cloud")).toMatchObject({ reasoningTokens: null, answerTokens: null });
+    const stored = JSON.parse(readFileSync(endpointsPath(), "utf8")) as {
+      endpoints: Array<{ name: string; reasoningTokens?: number; answerTokens?: number }>;
+    };
+    expect(stored.endpoints.find((endpoint) => endpoint.name === "Qwen4")).toMatchObject({
+      reasoningTokens: 262_144,
+      answerTokens: 131_072,
+    });
+    expect(stored.endpoints.find((endpoint) => endpoint.name === "Cloud host")?.reasoningTokens).toBeUndefined();
+
+    saveEndpointProfiles(
+      [
+        {
+          id: "default",
+          name: "Qwen4",
+          baseUrl: "http://127.0.0.1:47831/v1",
+          model: "qwen4",
+          reasoningTokens: null,
+          answerTokens: null,
+        },
+      ],
+      "default",
+    );
+    expect(getSettings().reasoningTokens).toBeNull();
+    expect(getSettings().answerTokens).toBeNull();
+  });
+
   it("preserves a stored key when saving other endpoint fields", () => {
     saveEndpointProfiles(
       [

@@ -20,8 +20,8 @@ import {
   MODE_ITEMS,
   applySlashSelection,
   filterSlashItems,
-  setLeadingMode,
   slashTokenAt,
+  stripLeadingMode,
   type SlashItem,
   type SlashKind,
 } from "@/lib/slash-menu";
@@ -37,6 +37,12 @@ export type ComposerSkill = { name: string; description: string };
 export type ComposerTool = { name: string; description: string };
 
 const SECRET = /(^|[\\/])\.env($|\.)|\.pem$|(^|[\\/])id_rsa($|\.)|(^|[\\/])\.npmrc$|(^|[\\/])\.netrc$/i;
+
+const MODE_FACE: Record<ChatMode, string> = {
+  agent: "bg-primary! text-primary-foreground! hover:bg-primary/80!",
+  plan: "border-[color-mix(in_oklch,var(--mode-plan-ink)_22%,transparent)]! bg-[var(--mode-plan)]! text-[var(--mode-plan-ink)]! hover:bg-[color-mix(in_oklch,var(--mode-plan)_92%,black)]!",
+  ask: "border-[color-mix(in_oklch,var(--mode-ask-ink)_28%,transparent)]! bg-[var(--mode-ask)]! text-[var(--mode-ask-ink)]! hover:bg-[color-mix(in_oklch,var(--mode-ask)_88%,black)]!",
+};
 
 const GROUP_LABEL: Record<SlashKind, string> = {
   mode: "Modes",
@@ -61,6 +67,10 @@ export function Composer({
   disabledReason,
   awaitingQuestion = false,
   chatMode,
+  onMode,
+  compactionEnabled,
+  canCompact = true,
+  onCompaction,
   skills,
   tools,
 }: {
@@ -80,6 +90,10 @@ export function Composer({
   disabledReason: string | null;
   awaitingQuestion?: boolean;
   chatMode: ChatMode;
+  onMode: (mode: ChatMode) => void;
+  compactionEnabled: boolean;
+  canCompact?: boolean;
+  onCompaction: (enabled: boolean) => void;
   skills: ComposerSkill[];
   tools: ComposerTool[];
 }) {
@@ -93,7 +107,8 @@ export function Composer({
   const [closedFor, setClosedFor] = useState<string | null>(null);
   const canSend = (draft.trim().length > 0 || attachments.length > 0) && !running && !disabledReason;
   const canSteer = running && draft.trim().length > 0 && attachments.length === 0 && !disabledReason;
-  const shownMode = parseSkillCommand(draft)?.mode ?? chatMode;
+  const calledMode = parseSkillCommand(draft)?.mode;
+  const shownMode = calledMode ?? chatMode;
 
   const catalog = useMemo<SlashItem[]>(() => {
     const skillItems: SlashItem[] = skills.map((skill) => ({
@@ -138,6 +153,16 @@ export function Composer({
     document.getElementById(`slash-item-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
   }, [menuOpen, activeIndex, tokenKey]);
 
+  useEffect(() => {
+    if (!/^\s*\/(?:ask|plan|agent)(?:-mode)?\s+/i.test(draft)) return;
+    const parsed = parseSkillCommand(draft);
+    if (!parsed?.mode) return;
+    const text = stripLeadingMode(draft);
+    if (text === draft) return;
+    onMode(parsed.mode);
+    writeDraft(text, text.length);
+  }, [draft, onMode]);
+
   function rememberCaret(element: HTMLTextAreaElement) {
     setCaret(element.selectionStart ?? element.value.length);
   }
@@ -151,6 +176,9 @@ export function Composer({
     if (!token) return;
     const next = applySlashSelection(draft, token.start, caret, item);
     writeDraft(next.text, next.caret);
+    if (item.kind === "mode" && (item.name === "agent" || item.name === "ask" || item.name === "plan")) {
+      onMode(item.name);
+    }
   }
 
   function chooseMode(mode: ChatMode) {
@@ -158,12 +186,11 @@ export function Composer({
     if (token && item) {
       const next = applySlashSelection(draft, token.start, caret, item);
       writeDraft(next.text, next.caret);
-      return;
+    } else {
+      const text = stripLeadingMode(draft);
+      writeDraft(text, Math.min(caret, text.length));
     }
-    const text = setLeadingMode(draft, mode);
-    const marker = `/${mode} `;
-    const at = text.indexOf(marker);
-    writeDraft(text, at === -1 ? text.length : at + marker.length);
+    onMode(mode);
   }
 
   async function addFiles(list: FileList | null) {
@@ -394,20 +421,45 @@ export function Composer({
           <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-1">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Chat mode">
-                {(["agent", "ask", "plan"] as const).map((mode) => (
-                  <Button
-                    key={mode}
-                    type="button"
-                    size="xs"
-                    variant={shownMode === mode ? "secondary" : "ghost"}
-                    aria-pressed={shownMode === mode}
-                    disabled={running}
-                    onClick={() => chooseMode(mode)}
-                  >
-                    {modeLabel(mode)}
-                  </Button>
-                ))}
+                {(["agent", "ask", "plan"] as const).map((mode) => {
+                  const selected = shownMode === mode;
+                  return (
+                    <Button
+                      key={mode}
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      className={selected ? MODE_FACE[mode] : undefined}
+                      aria-pressed={selected}
+                      disabled={running}
+                      onClick={() => chooseMode(mode)}
+                    >
+                      {modeLabel(mode)}
+                    </Button>
+                  );
+                })}
               </div>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                className={
+                  compactionEnabled
+                    ? "bg-[color-mix(in_oklch,var(--sage)_18%,transparent)]! text-[var(--sage)]! hover:bg-[color-mix(in_oklch,var(--sage)_28%,transparent)]!"
+                    : "text-muted-foreground"
+                }
+                aria-pressed={compactionEnabled}
+                aria-label={compactionEnabled ? "Compaction on" : "Compaction off"}
+                title={
+                  compactionEnabled
+                    ? "Older turns are summarized when the chat grows. The full transcript stays stored."
+                    : "Compaction is off. The model keeps the full history in the prompt."
+                }
+                disabled={running || !canCompact}
+                onClick={() => onCompaction(!compactionEnabled)}
+              >
+                Compact
+              </Button>
               <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" aria-live="polite">
                 {status === "Thinking" ? (
                   <LiveThinkingText onceKey={thinkingKey} />
@@ -446,7 +498,13 @@ export function Composer({
               ) : null}
               {running ? (
                 <>
-                  <Button type="submit" size="sm" disabled={!canSteer} aria-label="Steer">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className={MODE_FACE[shownMode]}
+                    disabled={!canSteer}
+                    aria-label="Steer"
+                  >
                     Steer
                   </Button>
                   <Button type="button" variant="outline" size="sm" onClick={onStop}>
@@ -455,7 +513,13 @@ export function Composer({
                   </Button>
                 </>
               ) : (
-                <Button type="submit" size="sm" disabled={!canSend} aria-label="Send message">
+                <Button
+                  type="submit"
+                  size="sm"
+                  className={MODE_FACE[shownMode]}
+                  disabled={!canSend}
+                  aria-label="Send message"
+                >
                   <ArrowUp />
                   Send
                 </Button>

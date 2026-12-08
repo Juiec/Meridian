@@ -7,6 +7,7 @@ import {
   insertSkillToken,
   setLeadingMode,
   slashTokenAt,
+  stripLeadingMode,
   type SlashItem,
 } from "@/lib/slash-menu";
 
@@ -33,7 +34,9 @@ describe("slash menu", () => {
   });
 
   it("inserts a mode at the start and a skill or tool at the caret", () => {
-    expect(applySlashSelection("see /pl", 4, 7, MODE_ITEMS[2])).toEqual({ text: "/plan see ", caret: 6 });
+    expect(applySlashSelection("see /pl", 4, 7, MODE_ITEMS[2])).toEqual({ text: "see", caret: 3 });
+    expect(applySlashSelection("/ask keep this", 0, 4, MODE_ITEMS[1])).toEqual({ text: "keep this", caret: 0 });
+    expect(stripLeadingMode("/plan hello")).toBe("hello");
     const skill = catalog.find((item) => item.name === "daily-planning");
     expect(skill).toBeDefined();
     expect(applySlashSelection("/da", 0, 3, skill!)).toEqual({ text: "/daily-planning ", caret: 16 });

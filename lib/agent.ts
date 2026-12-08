@@ -419,6 +419,7 @@ export async function runTurn(input: {
   const requestedMode = command?.mode;
   if (requestedMode && requestedMode !== session.chatMode) {
     updateSession(input.sessionId, { chatMode: requestedMode });
+    input.emit({ type: "mode", mode: requestedMode });
   }
 
   const pending = input.replay ? null : findPendingQuestion(listMessages(input.sessionId));
@@ -468,6 +469,8 @@ export async function runTurn(input: {
     apiKey: settings.apiKey || undefined,
     model,
     signal: input.signal,
+    reasoningTokens: settings.reasoningTokens ?? undefined,
+    answerTokens: settings.answerTokens ?? undefined,
   };
   let delegates = 0;
   let budget = MAX_PASSES;
@@ -498,7 +501,7 @@ export async function runTurn(input: {
     if (pass === 1) {
       const current = getSession(input.sessionId);
       if (!current) throw new Error("Session not found.");
-      const plan = planCompaction(visibleMessages(current));
+      const plan = current.compactionEnabled ? planCompaction(visibleMessages(current)) : null;
       if (plan) {
         const summarized = await summarize({
           previous: current.compactedSummary,

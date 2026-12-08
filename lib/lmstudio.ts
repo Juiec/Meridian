@@ -26,9 +26,33 @@ export type CompletionRequest = {
   messages: ApiMessage[];
   tools?: ToolDefinition[];
   temperature?: number;
+  /** Overrides the endpoint answer budget. Also skips the reasoning budget. */
   maxTokens?: number;
+  /** Endpoint thinking cap. Sent as reasoning_budget_tokens when this call has no maxTokens override. */
+  reasoningTokens?: number;
+  /** Endpoint reply cap. Used as max_tokens when this call has no maxTokens override. */
+  answerTokens?: number;
   signal?: AbortSignal;
 };
+
+export function completionBody(request: CompletionRequest): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    model: request.model,
+    messages: request.messages,
+    stream: true,
+    temperature: request.temperature ?? 0.4,
+  };
+  if (request.tools && request.tools.length > 0) {
+    body.tools = request.tools;
+    body.tool_choice = "auto";
+  }
+  const answerLimit = request.maxTokens ?? request.answerTokens;
+  if (answerLimit) body.max_tokens = answerLimit;
+  if (!request.maxTokens && request.reasoningTokens) {
+    body.reasoning_budget_tokens = request.reasoningTokens;
+  }
+  return body;
+}
 
 export type CompletionDelta =
   | { type: "text"; text: string }
@@ -149,17 +173,7 @@ export async function* streamCompletion(
   request: CompletionRequest,
   fetchImpl: typeof fetch = fetch,
 ): AsyncGenerator<CompletionDelta> {
-  const body: Record<string, unknown> = {
-    model: request.model,
-    messages: request.messages,
-    stream: true,
-    temperature: request.temperature ?? 0.4,
-  };
-  if (request.tools && request.tools.length > 0) {
-    body.tools = request.tools;
-    body.tool_choice = "auto";
-  }
-  if (request.maxTokens) body.max_tokens = request.maxTokens;
+  const body = completionBody(request);
 
   const send = (payload: Record<string, unknown>) =>
     fetchImpl(endpoint(request.baseUrl), {

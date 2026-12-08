@@ -15,6 +15,9 @@ import {
 import { getSession } from "@/lib/sessions";
 
 const READ_MAX = 40_000;
+const READ_LINE_CAP = 400;
+const FILE_MAX = 2_000_000;
+const EDIT_MAX = 100_000;
 const WRITE_MAX = 200_000;
 const RUN_MAX = 16_000;
 const RUN_TIMEOUT_MS = 60_000;
@@ -23,6 +26,15 @@ const MENTION_FILE_MAX = 12_000;
 const MENTION_TOTAL_MAX = 24_000;
 
 const MENTION = /\[([^\[\]/\r\n]{1,80})\/([^\[\]\r\n]{1,300})\]/g;
+
+function lineArg(value: unknown): number | null {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 1) return value;
+  if (typeof value === "string" && /^[1-9]\d*$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return null;
+}
 
 function clip(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -119,7 +131,7 @@ export function workspaceInstructions(project: ProjectRecord | null): string {
 
 This chat is bound to the project "${project.name}". ${where} Cloned repositories and new files live here. Commands start in this folder.
 
-Use workspace_list to see files, workspace_read to open one, workspace_write to create or replace one, and workspace_run to run a command such as a test. Paths are relative to the project, like README.md or a cloned folder name. Stay inside the project. Do not claim a file was written or a command ran unless the tool result says so.
+Use workspace_list to see files and workspace_read to open one. A long file comes back as numbered lines, a window at a time: pass start_line and end_line to read further, using the numbers in the result. In Agent mode, workspace_edit replaces those lines with the text you pass, workspace_write creates or replaces a whole file, and workspace_run runs a command such as a test. Paths are relative to the project, like README.md or a cloned folder name. Stay inside the project. Do not claim a file was read, edited, or written, or that a command ran, unless the tool result says so.
 
 A mention like [${project.name}/README.md] is a file in a saved project. If its contents are already in the user message, use them. Otherwise read the file.
 
@@ -158,7 +170,9 @@ export function expandProjectMentions(content: string, preferredId: string | nul
   return `${content}\n\n${blocks.join("\n\n")}`;
 }
 
-export function readProjectFile(id: string, relativePath: string): Record<string, unknown> {
+type OpenedText = { relative: string; absolute: string; text: string };
+
+function openProjectText(id: string, relativePath: string): { ok: true; file: OpenedText } | { ok: false; error: string } {
   const requested = relativePath.trim();
   if (!requested) return { ok: false, error: "Give a file path inside the project." };
   let located: ReturnType<typeof resolveProjectPath>;
@@ -177,15 +191,130 @@ export function readProjectFile(id: string, relativePath: string): Record<string
   const info = lstatSync(located.absolute);
   if (info.isDirectory()) return { ok: false, error: "That path is a folder. Use workspace_list." };
   if (!info.isFile()) return { ok: false, error: "That path is not a file." };
-  if (info.size > 200_000) return { ok: false, error: `That file is ${info.size} bytes. It is too large to read.` };
+  if (info.size > FILE_MAX) return { ok: false, error: `That file is ${info.size} bytes. It is too large to read.` };
   const bytes = readFileSync(located.absolute);
   if (bytes.includes(0)) return { ok: false, error: "That file is binary." };
-  const text = bytes.toString("utf8");
+  return { ok: true, file: { relative: located.relative, absolute: located.absolute, text: bytes.toString("utf8") } };
+}
+
+function splitSource(text: string): { lines: string[]; newline: "\n" | "\r\n"; trailing: boolean } {
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const normalized = newline === "\r\n" ? text.replace(/\r\n/g, "\n") : text;
+  if (normalized.length === 0) return { lines: [], newline, trailing: false };
+  const trailing = normalized.endsWith("\n");
+  const body = trailing ? normalized.slice(0, -1) : normalized;
+  return { lines: body.split("\n"), newline, trailing };
+}
+
+function joinSource(lines: string[], newline: "\n" | "\r\n", trailing: boolean): string {
+  if (lines.length === 0) return "";
+  const body = lines.join(newline);
+  return trailing ? body + newline : body;
+}
+
+function replacementLines(content: string): string[] {
+  const normalized = content.replace(/\r\n/g, "\n");
+  if (normalized.length === 0) return [];
+  const body = normalized.endsWith("\n") ? normalized.slice(0, -1) : normalized;
+  return body.split("\n");
+}
+
+function formatWindow(
+  lines: string[],
+  start: number,
+  end: number,
+): { text: string; shownEnd: number; truncated: boolean } {
+  let text = "";
+  let shownEnd = start - 1;
+  const limit = Math.min(end, start + READ_LINE_CAP - 1);
+  for (let n = start; n <= limit; n += 1) {
+    const row = `${n}|${lines[n - 1] ?? ""}`;
+    const next = text ? `${text}\n${row}` : row;
+    if (next.length > READ_MAX) {
+      if (!text) return { text: `${row.slice(0, READ_MAX)}\n[line truncated]`, shownEnd: n, truncated: true };
+      return { text, shownEnd, truncated: true };
+    }
+    text = next;
+    shownEnd = n;
+  }
+  return { text, shownEnd, truncated: shownEnd < end };
+}
+
+export function readProjectFile(
+  id: string,
+  relativePath: string,
+  range: { startLine?: number; endLine?: number } = {},
+): Record<string, unknown> {
+  const opened = openProjectText(id, relativePath);
+  if (!opened.ok) return opened;
+  const { lines } = splitSource(opened.file.text);
+  const total = lines.length;
+  if (total === 0) {
+    return { ok: true, path: opened.file.relative, content: "", startLine: 1, endLine: 0, totalLines: 0, truncated: false };
+  }
+  const start = range.startLine ?? 1;
+  if (!Number.isInteger(start) || start < 1 || start > total) {
+    return { ok: false, error: `start_line must be from 1 to ${total}.` };
+  }
+  const end = range.endLine ?? total;
+  if (!Number.isInteger(end) || end < start || end > total) {
+    return { ok: false, error: `end_line must be from ${start} to ${total}.` };
+  }
+  const windowed = formatWindow(lines, start, end);
   return {
     ok: true,
-    path: located.relative,
-    content: clip(text, READ_MAX),
-    truncated: text.length > READ_MAX,
+    path: opened.file.relative,
+    content: windowed.text,
+    startLine: start,
+    endLine: windowed.shownEnd,
+    totalLines: total,
+    truncated: windowed.truncated,
+    ...(windowed.truncated ? { nextLine: windowed.shownEnd + 1 } : {}),
+  };
+}
+
+export function editProjectLines(
+  id: string,
+  relativePath: string,
+  startLine: number,
+  endLine: number,
+  content: string,
+): Record<string, unknown> {
+  if (!Number.isInteger(startLine) || startLine < 1) return { ok: false, error: "start_line must be a whole number from 1." };
+  if (!Number.isInteger(endLine) || endLine < startLine) {
+    return { ok: false, error: "end_line must be the same line or a later one." };
+  }
+  if (content.length > EDIT_MAX) {
+    return { ok: false, error: `Replacement is ${content.length} characters. Keep it under ${EDIT_MAX}. Nothing was written.` };
+  }
+  if (content.includes("\0")) return { ok: false, error: "That content is not valid text." };
+  const opened = openProjectText(id, relativePath);
+  if (!opened.ok) return opened;
+  const split = splitSource(opened.file.text);
+  if (split.lines.length === 0) return { ok: false, error: "That file is empty. Use workspace_write to create it." };
+  if (endLine > split.lines.length) {
+    return {
+      ok: false,
+      error: `end_line is past the end. The file has ${split.lines.length} lines. Nothing was written.`,
+    };
+  }
+  const nextLines = replacementLines(content);
+  const lines = [...split.lines.slice(0, startLine - 1), ...nextLines, ...split.lines.slice(endLine)];
+  const written = joinSource(lines, split.newline, split.trailing);
+  if (written.length > FILE_MAX) return { ok: false, error: "The edited file would be too large. Nothing was written." };
+  writeFileSync(opened.file.absolute, written);
+  const insertedEnd = nextLines.length === 0 ? startLine - 1 : startLine + nextLines.length - 1;
+  const snippetStart = Math.max(1, startLine - 2);
+  const snippetEnd = Math.min(lines.length, Math.max(startLine, insertedEnd) + 2);
+  return {
+    ok: true,
+    path: opened.file.relative,
+    startLine,
+    endLine: insertedEnd,
+    removedLines: endLine - startLine + 1,
+    insertedLines: nextLines.length,
+    totalLines: lines.length,
+    snippet: lines.length === 0 ? "" : formatWindow(lines, snippetStart, snippetEnd).text,
   };
 }
 
@@ -336,7 +465,28 @@ export async function executeWorkspaceTool(
   }
   if (name === "workspace_read") {
     const relative = typeof args.path === "string" ? args.path : "";
-    return readProjectFile(project.id, relative);
+    const startLine = lineArg(args.start_line);
+    const endLine = lineArg(args.end_line);
+    if (args.start_line !== undefined && startLine === null) {
+      return { ok: false, error: "start_line must be a whole number from 1." };
+    }
+    if (args.end_line !== undefined && endLine === null) {
+      return { ok: false, error: "end_line must be a whole number from 1." };
+    }
+    if (endLine !== null && startLine === null) return { ok: false, error: "Pass start_line with end_line." };
+    return readProjectFile(project.id, relative, {
+      ...(startLine !== null ? { startLine } : {}),
+      ...(endLine !== null ? { endLine } : {}),
+    });
+  }
+  if (name === "workspace_edit") {
+    const relative = typeof args.path === "string" ? args.path : "";
+    const startLine = lineArg(args.start_line);
+    const endLine = args.end_line === undefined ? startLine : lineArg(args.end_line);
+    if (startLine === null) return { ok: false, error: "workspace_edit requires start_line, a whole number from 1." };
+    if (endLine === null) return { ok: false, error: "end_line must be a whole number from 1." };
+    if (typeof args.content !== "string") return { ok: false, error: "workspace_edit requires content, the lines to write." };
+    return editProjectLines(project.id, relative, startLine, endLine, args.content);
   }
   if (name === "workspace_write") {
     const relative = typeof args.path === "string" ? args.path : "";

@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 
+import { isChatMode } from "@/lib/chat-mode";
 import { caught, jsonError, readBody } from "@/lib/http";
 import { getFolder } from "@/lib/folders";
 import { getProject } from "@/lib/projects";
@@ -28,6 +29,8 @@ export async function PATCH(request: Request, context: Context) {
     model?: string;
     pinned?: boolean;
     archived?: boolean;
+    compactionEnabled?: boolean;
+    chatMode?: "agent" | "ask" | "plan";
     projectId?: string | null;
     folderId?: string | null;
   } = {};
@@ -47,6 +50,8 @@ export async function PATCH(request: Request, context: Context) {
   }
   if (typeof body.pinned === "boolean") patch.pinned = body.pinned;
   if (typeof body.archived === "boolean") patch.archived = body.archived;
+  if (typeof body.compactionEnabled === "boolean") patch.compactionEnabled = body.compactionEnabled;
+  if (isChatMode(body.chatMode)) patch.chatMode = body.chatMode;
   if (body.folderId === null) patch.folderId = null;
   else if (typeof body.folderId === "string") {
     const folderId = body.folderId.trim();

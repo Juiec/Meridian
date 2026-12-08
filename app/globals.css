@@ -72,6 +72,12 @@
   --ring: oklch(0.58 0.12 55);
   --copper: oklch(0.52 0.12 50);
   --sage: oklch(0.42 0.07 160);
+  --mode-agent: oklch(0.84 0.16 95);
+  --mode-agent-ink: oklch(0.28 0.06 80);
+  --mode-plan: oklch(0.97 0.01 90);
+  --mode-plan-ink: oklch(0.25 0.02 60);
+  --mode-ask: oklch(0.82 0.07 232);
+  --mode-ask-ink: oklch(0.26 0.05 250);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -109,6 +115,12 @@
   --ring: oklch(0.78 0.12 65);
   --copper: oklch(0.78 0.12 65);
   --sage: oklch(0.75 0.07 160);
+  --mode-agent: oklch(0.86 0.16 95);
+  --mode-agent-ink: oklch(0.28 0.06 80);
+  --mode-plan: oklch(0.96 0.012 90);
+  --mode-plan-ink: oklch(0.25 0.02 60);
+  --mode-ask: oklch(0.8 0.08 230);
+  --mode-ask-ink: oklch(0.24 0.05 250);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -177,6 +189,19 @@
   pointer-events: none;
   mask-image: radial-gradient(ellipse 58% 64% at 50% 74%, black 0%, transparent 72%);
   -webkit-mask-image: radial-gradient(ellipse 58% 64% at 50% 74%, black 0%, transparent 72%);
+}
+
+/* A click on labels, messages, and function names must not drop a caret. Only fields you type in show one. */
+body {
+  cursor: default;
+  caret-color: transparent;
+}
+
+textarea,
+input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+[contenteditable="true"] {
+  cursor: text;
+  caret-color: auto;
 }
 
 .binary-text {

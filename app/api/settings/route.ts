@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 
 import { caught, jsonError, readBody } from "@/lib/http";
-import { getSettings, saveEndpointProfiles, saveSettings, toPublicSettings } from "@/lib/settings";
+import { getSettings, parseTokenBudget, saveEndpointProfiles, saveSettings, toPublicSettings } from "@/lib/settings";
 
 export async function GET() {
   await connection();
@@ -34,6 +34,8 @@ export async function PUT(request: Request) {
           model: endpoint.model,
           apiKey: typeof endpoint.apiKey === "string" ? endpoint.apiKey : undefined,
           clearApiKey: endpoint.clearApiKey === true,
+          reasoningTokens: parseTokenBudget(endpoint.reasoningTokens, "Reasoning tokens"),
+          answerTokens: parseTokenBudget(endpoint.answerTokens, "Answer tokens"),
         };
       });
       const activeEndpointId =

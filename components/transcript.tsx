@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
 import { AssistantText } from "@/components/markdown-text";
@@ -34,20 +34,11 @@ function resultImages(result?: string): ImageResultItem[] {
   }
 }
 
-export function Transcript({
-  messages,
-  live,
-  thinkingKey,
-  compactedSummary,
-  foldedThroughSeq = null,
-  loading,
-  error,
-  onRetry,
-  onConfirmImage,
-  empty,
-  pendingToolCallId,
-  endPad = false,
-}: {
+export type TranscriptHandle = {
+  scrollToBottom: () => void;
+};
+
+export const Transcript = forwardRef<TranscriptHandle, {
   messages: StoredMessage[];
   live: { parts: LivePart[]; status: string } | null;
   thinkingKey?: string;
@@ -60,7 +51,22 @@ export function Transcript({
   empty: React.ReactNode;
   pendingToolCallId?: string | null;
   endPad?: boolean;
-}) {
+  onNearBottom?: (near: boolean) => void;
+}>(function Transcript({
+  messages,
+  live,
+  thinkingKey,
+  compactedSummary,
+  foldedThroughSeq = null,
+  loading,
+  error,
+  onRetry,
+  onConfirmImage,
+  empty,
+  pendingToolCallId,
+  endPad = false,
+  onNearBottom,
+}, ref) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const folded = foldedThroughSeq ?? null;
@@ -72,6 +78,16 @@ export function Transcript({
   const liveIsOnlyQuestion = Boolean(
     live && liveParts.length === 0 && live.parts.some((part) => part.kind === "tool" && isQuestionPart(part) && !part.result),
   );
+
+  useImperativeHandle(ref, () => ({
+    scrollToBottom() {
+      const el = scrollerRef.current;
+      if (!el) return;
+      stickRef.current = true;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+    },
+  }));
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -85,7 +101,9 @@ export function Transcript({
       onScroll={() => {
         const el = scrollerRef.current;
         if (!el) return;
-        stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        stickRef.current = near;
+        onNearBottom?.(near);
       }}
       className="scroll-hidden min-h-0 flex-1 overflow-y-auto"
     >
@@ -145,7 +163,7 @@ export function Transcript({
       </div>
     </div>
   );
-}
+});
 
 function DisclosureChevron({ open }: { open: boolean }) {
   return (

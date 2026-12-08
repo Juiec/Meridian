@@ -286,6 +286,8 @@ export async function runSubagent(input: {
           messages,
           tools: forceText ? undefined : definitions,
           temperature: forceText ? 0.3 : 0.4,
+          reasoningTokens: settings.reasoningTokens ?? undefined,
+          answerTokens: settings.answerTokens ?? undefined,
           signal: input.completionSignal?.() ?? input.signal,
         })) {
           if (input.signal?.aborted) break;

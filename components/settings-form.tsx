@@ -24,6 +24,15 @@ function draftFromEndpoint(endpoint: PublicEndpoint): EndpointDraft {
   return { ...endpoint, apiKey: "", clearApiKey: false };
 }
 
+function budgetFromInput(raw: string): number | null | undefined {
+  const cleaned = raw.trim().replace(/,/g, "");
+  if (!cleaned) return null;
+  if (!/^\d+$/.test(cleaned)) return undefined;
+  const value = Number(cleaned);
+  if (value < 1 || value > 1_048_576) return undefined;
+  return value;
+}
+
 function endpointSummary(endpoint: EndpointDraft, isDefault: boolean): string {
   const raw = endpoint.baseUrl.trim();
   let where = "No URL yet";
@@ -71,6 +80,8 @@ export function SettingsForm() {
         apiKeySet: false,
         apiKeyHint: null,
         models: [],
+        reasoningTokens: null,
+        answerTokens: null,
         apiKey: "",
         clearApiKey: false,
       },
@@ -103,11 +114,13 @@ export function SettingsForm() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             activeEndpointId,
-            endpoints: endpoints.map((endpoint) => ({
+              endpoints: endpoints.map((endpoint) => ({
               id: endpoint.id,
               name: endpoint.name,
               baseUrl: endpoint.baseUrl,
               model: endpoint.model,
+              reasoningTokens: endpoint.reasoningTokens,
+              answerTokens: endpoint.answerTokens,
               ...(endpoint.apiKey.trim() ? { apiKey: endpoint.apiKey.trim() } : {}),
               ...(endpoint.clearApiKey ? { clearApiKey: true } : {}),
             })),
@@ -291,6 +304,41 @@ export function SettingsForm() {
                         />
                       </label>
                     </div>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <label className="block min-w-0 text-sm">
+                        Reasoning tokens
+                        <Input
+                          className="mt-1.5"
+                          inputMode="numeric"
+                          value={endpoint.reasoningTokens ?? ""}
+                          onChange={(event) => {
+                            const next = budgetFromInput(event.target.value);
+                            if (next !== undefined) updateEndpoint(endpoint.id, { reasoningTokens: next });
+                          }}
+                          placeholder="Server default"
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                      </label>
+                      <label className="block min-w-0 text-sm">
+                        Answer tokens
+                        <Input
+                          className="mt-1.5"
+                          inputMode="numeric"
+                          value={endpoint.answerTokens ?? ""}
+                          onChange={(event) => {
+                            const next = budgetFromInput(event.target.value);
+                            if (next !== undefined) updateEndpoint(endpoint.id, { answerTokens: next });
+                          }}
+                          placeholder="Server default"
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                      </label>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
+                      For hosts that split thinking from the reply, such as Qwen. Blank leaves that limit off.
+                    </p>
                     <div className="mt-4 flex flex-wrap items-center gap-2">
                       <Button type="button" variant="outline" size="sm" disabled={saving || healthChecking} onClick={() => void check(endpoint.id)}>
                         {healthChecking && health?.endpointId === endpoint.id ? "Checking…" : "Save & test connection"}

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   pinned INTEGER NOT NULL DEFAULT 0,
   archived INTEGER NOT NULL DEFAULT 0,
   chat_mode TEXT NOT NULL DEFAULT 'agent',
+  compaction_enabled INTEGER NOT NULL DEFAULT 1,
   parent_id TEXT,
   project_id TEXT,
   folder_id TEXT,
@@ -102,6 +103,9 @@ function migrate(database: DatabaseSync) {
   }
   if (sessions.size > 0 && !sessions.has("folder_id")) {
     database.exec("ALTER TABLE sessions ADD COLUMN folder_id TEXT");
+  }
+  if (sessions.size > 0 && !sessions.has("compaction_enabled")) {
+    database.exec("ALTER TABLE sessions ADD COLUMN compaction_enabled INTEGER NOT NULL DEFAULT 1");
   }
   database.exec("CREATE INDEX IF NOT EXISTS sessions_parent ON sessions(parent_id)");
   if (sessions.size > 0) {

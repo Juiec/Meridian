@@ -331,14 +331,35 @@ export const TOOLS: ToolDefinition[] = [
     function: {
       name: "workspace_read",
       description:
-        "Read a text file inside the bound project. Refuses secrets, binary files, and paths outside the project.",
+        "Read a text file inside the bound project as numbered lines (number|text). Long files return a window. Pass start_line and end_line to read another range. Refuses secrets, binary files, and paths outside the project.",
       parameters: {
         type: "object",
         additionalProperties: false,
         properties: {
           path: { type: "string", description: "Relative path, such as README.md or repo/src/app.ts." },
+          start_line: { type: "number", description: "First line to return, starting at 1. Omit to start at the top." },
+          end_line: { type: "number", description: "Last line to return, inclusive. Omit to read onward until the window is full." },
         },
         required: ["path"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "workspace_edit",
+      description:
+        "Replace a line range in a project file with your own text. Lines are 1-based and inclusive, matching workspace_read. content can be one line or several, and can be shorter or longer than the range. An empty content deletes those lines. Does not rewrite the rest of the file.",
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          path: { type: "string", description: "Relative path of an existing text file." },
+          start_line: { type: "number", description: "First line to replace, starting at 1." },
+          end_line: { type: "number", description: "Last line to replace, inclusive. Omit to replace only start_line." },
+          content: { type: "string", description: "The replacement lines. Use a newline between lines." },
+        },
+        required: ["path", "start_line", "content"],
       },
     },
   },

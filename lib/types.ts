@@ -47,6 +47,7 @@ export type SessionRecord = {
   pinned: boolean;
   archived: boolean;
   chatMode: ChatMode;
+  compactionEnabled: boolean;
   projectId: string | null;
   projectName: string | null;
   folderId: string | null;
@@ -94,6 +95,10 @@ export type PublicEndpoint = {
   apiKeySet: boolean;
   apiKeyHint: string | null;
   models: string[];
+  /** Thinking-token cap for hosts that split reasoning from the reply. Blank means omit. */
+  reasoningTokens: number | null;
+  /** Reply-token cap, separate from reasoning. Blank means omit. */
+  answerTokens: number | null;
 };
 
 export type SkillInfo = {
@@ -145,6 +150,7 @@ export type AgentEvent =
   | { type: "partial"; message: StoredMessage }
   | { type: "subagent"; title: string; detail: string }
   | { type: "compaction"; summary: string; mode: "model" | "extractive" }
+  | { type: "mode"; mode: ChatMode }
   | {
       type: "question";
       toolCallId: string;

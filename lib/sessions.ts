@@ -25,6 +25,7 @@ type SessionRow = {
   pinned: number | bigint | null;
   archived: number | bigint | null;
   chat_mode: string | null;
+  compaction_enabled: number | bigint | null;
   parent_id: string | null;
   project_id: string | null;
   folder_id: string | null;
@@ -70,6 +71,7 @@ function mapSession(row: SessionRow): SessionRecord {
     pinned: Number(row.pinned ?? 0) === 1,
     archived: Number(row.archived ?? 0) === 1,
     chatMode: isChatMode(row.chat_mode) ? row.chat_mode : "agent",
+    compactionEnabled: Number(row.compaction_enabled ?? 1) === 1,
     parentId: row.parent_id,
     projectId: row.project_id || null,
     projectName: projectLabel(row.project_id),
@@ -132,7 +134,7 @@ function projectLabel(id: string | null): string | null {
 }
 
 const SESSION_COLUMNS = `id, title, purpose, endpoint_id, model, system_prompt, skills_index_hash, compacted_summary,
-              compacted_until_seq, pinned, archived, chat_mode, parent_id, project_id, folder_id, created_at, updated_at`;
+              compacted_until_seq, pinned, archived, chat_mode, compaction_enabled, parent_id, project_id, folder_id, created_at, updated_at`;
 
 function likeTerm(query: string): string {
   return `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
@@ -281,6 +283,7 @@ export function updateSession(
     pinned: boolean;
     archived: boolean;
     chatMode: ChatMode;
+    compactionEnabled: boolean;
     projectId: string | null;
     folderId: string | null;
   }>,
@@ -304,6 +307,7 @@ export function updateSession(
     pinned: patch.pinned ?? current.pinned,
     archived: patch.archived ?? current.archived,
     chatMode: patch.chatMode ?? current.chatMode,
+    compactionEnabled: patch.compactionEnabled ?? current.compactionEnabled,
     projectId: patch.projectId === undefined ? current.projectId : patch.projectId,
     folderId: patch.folderId === undefined ? current.folderId : patch.folderId,
     updatedAt: Date.now(),
@@ -312,7 +316,7 @@ export function updateSession(
     .prepare(
       `UPDATE sessions
        SET title = ?, endpoint_id = ?, model = ?, skills_index_hash = ?, compacted_summary = ?,
-           compacted_until_seq = ?, system_prompt = ?, pinned = ?, archived = ?, chat_mode = ?, project_id = ?, folder_id = ?, updated_at = ?
+           compacted_until_seq = ?, system_prompt = ?, pinned = ?, archived = ?, chat_mode = ?, compaction_enabled = ?, project_id = ?, folder_id = ?, updated_at = ?
        WHERE id = ?`,
     )
     .run(
@@ -326,6 +330,7 @@ export function updateSession(
       next.pinned ? 1 : 0,
       next.archived ? 1 : 0,
       next.chatMode,
+      next.compactionEnabled ? 1 : 0,
       next.projectId,
       next.folderId,
       next.updatedAt,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, PanelRight } from "lucide-react";
+import { ArrowDown, Download, PanelRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
@@ -22,11 +22,14 @@ import { Inspector } from "@/components/inspector";
 import { QuestionCard } from "@/components/question-card";
 import { useOpenSidebar } from "@/components/shell-context";
 import { SidebarToggle } from "@/components/sidebar";
-import { Transcript, type LivePart } from "@/components/transcript";
+import { Transcript, type LivePart, type TranscriptHandle } from "@/components/transcript";
 import type { ToolPart } from "@/lib/group-messages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { askAnswerPayload, findPendingQuestion } from "@/lib/ask-user";
+import type { ChatMode } from "@/lib/chat-mode";
+import { parseSkillCommand } from "@/lib/skill-command";
+import { stripLeadingMode } from "@/lib/slash-menu";
 import { CONTEXT_CLEANED_PREFIX, type ContextUsage } from "@/lib/context-usage";
 import { insertSkillToken } from "@/lib/slash-menu";
 import { readSse } from "@/lib/sse";
@@ -118,10 +121,20 @@ export function ChatScreen({
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [tripDayState, setTripDayState] = useState<{ id: string; days: number[]; focus: number | null; area: string | null } | null>(null);
   const [cleaning, setCleaning] = useState(false);
+  const [stagedMode, setStagedMode] = useState<ChatMode | null>(null);
+  const modeRef = useRef<ChatMode | null>(null);
+  const transcriptRef = useRef<TranscriptHandle>(null);
+  const leftBottom = useRef(false);
+  const [showJump, setShowJump] = useState(false);
   const sendingRef = useRef(false);
   const localId = useRef(0);
   const viewRef = useRef(activeSessionId);
   viewRef.current = activeSessionId;
+
+  useEffect(() => {
+    setShowJump(false);
+    leftBottom.current = false;
+  }, [activeSessionId]);
   const flight = useSyncExternalStore(
     subscribeFlights,
     () => flightFor(activeSessionId),
@@ -394,7 +407,7 @@ export function ChatScreen({
     }
   }
 
-  async function submit(text: string, files: ComposerAttachment[]) {
+  async function submit(text: string, files: ComposerAttachment[], modeOverride?: ChatMode | null) {
     const content = text.trim();
     if (sendingRef.current || flightFor(activeSessionId)?.running) return;
     if (!content && files.length === 0) return;
@@ -405,6 +418,21 @@ export function ChatScreen({
       const started = await begin(activeSessionId);
       if (!claimTurn(started.id)) return;
       claimed = started.id;
+      const requestedMode = modeOverride ?? modeRef.current ?? stagedMode ?? null;
+      if (requestedMode) {
+        await fetch(`/api/sessions/${started.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chatMode: requestedMode }),
+        });
+        modeRef.current = null;
+      }
+      const seededDetail =
+        started.detail && requestedMode ? { ...started.detail, chatMode: requestedMode } : started.detail;
+      if (requestedMode) {
+        setStagedMode(null);
+        setDetail((current) => (current?.id === started.id ? { ...current, chatMode: requestedMode } : current));
+      }
       localId.current += 1;
       const pending = findPendingQuestion(started.messages);
       const answerText = content || "Look at the attached files.";
@@ -455,7 +483,7 @@ export function ChatScreen({
         running: true,
         streamError: null,
         streamedQuestion: null,
-        detail: started.detail,
+        detail: seededDetail,
         abort: new AbortController(),
         startedAt: Date.now(),
         round: null,
@@ -471,13 +499,79 @@ export function ChatScreen({
     }
   }
 
+  async function setMode(mode: ChatMode) {
+    modeRef.current = mode;
+    if (!activeSessionId || !threadDetail) {
+      setStagedMode(mode);
+      return;
+    }
+    const previous = threadDetail.chatMode;
+    const apply = (value: ChatMode) => {
+      setStagedMode(null);
+      setDetail((current) => (current?.id === activeSessionId ? { ...current, chatMode: value } : current));
+      updateFlight(activeSessionId, (flight) => ({
+        ...flight,
+        detail: flight.detail ? { ...flight.detail, chatMode: value } : flight.detail,
+      }));
+    };
+    apply(mode);
+    try {
+      const response = await fetch(`/api/sessions/${activeSessionId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chatMode: mode }),
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "Could not change the mode.");
+      }
+    } catch (err) {
+      apply(previous);
+      setStreamError(err instanceof Error ? err.message : "Could not change the mode.");
+    }
+  }
+
+  async function setCompaction(enabled: boolean) {
+    if (!activeSessionId || !threadDetail || running) return;
+    const previous = threadDetail.compactionEnabled;
+    const apply = (value: boolean) => {
+      setDetail((current) => (current?.id === activeSessionId ? { ...current, compactionEnabled: value } : current));
+      updateFlight(activeSessionId, (flight) => ({
+        ...flight,
+        detail: flight.detail ? { ...flight.detail, compactionEnabled: value } : flight.detail,
+      }));
+    };
+    apply(enabled);
+    try {
+      const response = await fetch(`/api/sessions/${activeSessionId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ compactionEnabled: enabled }),
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "Could not change compaction.");
+      }
+    } catch (err) {
+      apply(previous);
+      setStreamError(err instanceof Error ? err.message : "Could not change compaction.");
+    }
+  }
+
   function send() {
-    const content = draft.trim();
+    const parsed = parseSkillCommand(draft);
+    const content = (parsed?.mode ? stripLeadingMode(draft) : draft).trim();
     const files = attachments;
-    if ((!content && files.length === 0) || running) return;
+    if (parsed?.mode) void setMode(parsed.mode);
+    if ((!content && files.length === 0) || running) {
+      if (parsed?.mode) setDraft("");
+      return;
+    }
+    setShowJump(true);
+    leftBottom.current = false;
     setDraft("");
     setAttachments([]);
-    void submit(content, files);
+    void submit(content, files, parsed?.mode ?? null);
   }
 
   function chooseDirection(label: string) {
@@ -844,6 +938,7 @@ export function ChatScreen({
         ) : null}
         <div className="relative flex min-h-0 flex-1 flex-col">
           <Transcript
+            ref={transcriptRef}
             messages={threadMessages}
             live={ownsThread ? live : null}
             thinkingKey={flight ? `${flight.sessionId}:${flight.startedAt}` : undefined}
@@ -853,6 +948,13 @@ export function ChatScreen({
             error={threadError}
             pendingToolCallId={pendingId}
             endPad={Boolean(pinnedQuestion)}
+            onNearBottom={(near) => {
+              if (!near) {
+                leftBottom.current = true;
+                return;
+              }
+              if (leftBottom.current) setShowJump(false);
+            }}
             onRetry={() => {
               if (activeSessionId) void load(activeSessionId);
             }}
@@ -905,6 +1007,25 @@ export function ChatScreen({
         {shownError ? (
           <p className="mx-auto w-full max-w-3xl px-4 pb-2 text-sm text-destructive md:px-6">{shownError}</p>
         ) : null}
+        <div className="relative">
+          {showJump ? (
+            <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 flex justify-center pb-[8px]">
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="secondary"
+                className="pointer-events-auto"
+                aria-label="Go to the latest messages"
+                onClick={() => {
+                  transcriptRef.current?.scrollToBottom();
+                  leftBottom.current = false;
+                  setShowJump(false);
+                }}
+              >
+                <ArrowDown />
+              </Button>
+            </div>
+          ) : null}
         <Composer
           draft={draft}
           onDraft={setDraft}
@@ -921,10 +1042,15 @@ export function ChatScreen({
           thinkingKey={flight ? `${flight.sessionId}:${flight.startedAt}` : undefined}
           disabledReason={disabledReason}
           awaitingQuestion={Boolean(pinnedQuestion)}
-          chatMode={threadDetail?.chatMode ?? "agent"}
+          chatMode={stagedMode ?? threadDetail?.chatMode ?? "agent"}
+          onMode={(mode) => void setMode(mode)}
+          compactionEnabled={threadDetail?.compactionEnabled ?? true}
+          canCompact={Boolean(threadDetail)}
+          onCompaction={(enabled) => void setCompaction(enabled)}
           skills={skills}
           tools={toolCatalog}
         />
+        </div>
       </section>
       {!embedded ? (
         <Inspector
@@ -1029,6 +1155,12 @@ async function readSession(id: string): Promise<DetailResponse | null> {
 }
 
 function reduceFlight(current: Flight, event: AgentEvent): Flight {
+  if (event.type === "mode") {
+    return {
+      ...current,
+      detail: current.detail ? { ...current.detail, chatMode: event.mode } : current.detail,
+    };
+  }
   if (event.type === "title") {
     return {
       ...current,
