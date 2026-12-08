@@ -7,7 +7,9 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
-  allowedDevOrigins: ['127.0.0.1'],
+  // Dev bundles and the HMR socket check Origin. MagicDNS is <machine>.<tailnet>.ts.net,
+  // and `**.ts.net` matches every label under ts.net. This does not publish the port.
+  allowedDevOrigins: ["127.0.0.1", "**.ts.net"],
   serverExternalPackages: ["@modelcontextprotocol/sdk"],
   turbopack: {
     rules: {

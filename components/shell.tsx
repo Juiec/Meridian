@@ -17,7 +17,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <ShellOpenProvider open={() => setSidebarOpen(true)}>
-      <div className="flex h-full min-h-0 bg-background text-foreground">
+      <div className="flex h-full min-h-0 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-foreground">
         <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
         {sidebarOpen ? (
           <button

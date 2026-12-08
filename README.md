@@ -18,7 +18,9 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [http://127.0.0.1:43123](http://127.0.0.1:43123).
+Open [http://127.0.0.1:43123](http://127.0.0.1:43123) on this machine.
+
+`npm run dev` and `npm start` listen on `0.0.0.0:43123`. That includes the Tailscale interface, so another device on your tailnet can open this computer’s MagicDNS name on the same port, for example `http://work-station.tailnet-name.ts.net:43123`. The bind is every interface, not a public tunnel. Do not forward port 43123 on your router. Tailscale is the access boundary, and the app has no login: anyone who can reach that address can use Meridian. The phone talks to Meridian. LM Studio still runs on the machine you configured in Settings.
 
 `npm test` runs the agent, memory, skill, and client tests against a mock OpenAI server. Tailscale does not need to be running.
 
@@ -60,6 +62,7 @@ The same values can come from the environment until you save. A saved profile wi
 - **Image Studio** sits at the top of the left sidebar and opens on its own, without the current chat. It can generate batches with `gpt-image-2`, choose a preset or custom canvas size, edit an uploaded PNG/JPEG/WebP, and attach reference pictures to look at. One request holds 16 pictures, shared by the picture being changed and the references. Each result and each saved image has a download button. The prompt stays on screen while the gallery scrolls. It uses the saved endpoint key from this machine. The results and their prompts are kept in the backend image log.
 - Type `/image` plus a description in any chat. The model calls `image_generate`, which waits for **Generate image** in the transcript. That confirmation uses the Image Studio endpoint and its saved key, with default model `gpt-image-2` when the endpoint offers it, then writes the file under `data/images` and stores a record in SQLite beside the chat logs. The default endpoint and model live in `data/image-settings.json` and are the same pair Image Studio selects. Generated images appear in the transcript and in the Image Studio’s **Saved images** list. `GET /api/images?sessionId=…` lists records; `GET /api/images/<id>` serves the file.
 - Attach text, markdown, code, or a PNG/JPEG/GIF/WebP image. Text is stored with the message and sent to the model as part of the turn. Images are sent as OpenAI-style `image_url` parts when the loaded model supports vision. Files named like `.env`, keys, or pems are refused, and a file that is mostly `KEY=value` lines is refused too.
+- A plain-text paste of 4,000 characters or more becomes a `pasted-YYYYMMDD-HHMMSS.txt` chip (local time) instead of filling the composer. The message text limit stays 32,000 characters; the file does not count toward it. Shorter pastes stay in the field. Image and file pastes are unchanged. Text attachments still stop at 80,000 characters.
 - Sessions can be renamed, pinned, archived, filed into sidebar folders, searched (title or transcript), exported as Markdown or JSON, and imported from a Meridian JSON export. Deleting a chat does not touch memory. SQLite lives at `data/meridian.sqlite`. Renaming updates the chat header immediately.
 - `/name` at the start of a message loads that skill for the model. The transcript stores what you typed. Up to five leading skill tokens are honored. The older `/skill:name` form still works.
 - `/ask` or `/ask-mode` switches the session to Ask mode: Meridian answers with read-only tools and will not write memory, generate images, update the trip, write project files, run commands, or call MCP or custom tools. `/plan` or `/plan-mode` uses those same tools, then stops with a plan instead of carrying it out. If a missing choice would change the plan, Meridian asks one question with a few directions. Pick one, or type your own answer, and planning continues with that choice. `/agent` returns to Agent mode, where every tool is available. The mode stays until another mode command. Typing `/` opens a menu of modes, skills, and tools. The text after `/` is a case-insensitive regular expression; an unfinished pattern is matched literally.
@@ -191,14 +194,14 @@ If the name collides with a built-in or another tool already in the list, Meridi
 
 ### Security
 
-Meridian assumes it is running on your machine, for you. Do not expose port 43123 to the internet.
+Meridian assumes it is running on your machine, for you. `npm run dev` listens on `0.0.0.0:43123` so a Tailscale peer can open the MagicDNS name. Do not expose port 43123 to the internet, and do not forward it on your router. Tailscale ACLs are the boundary. The app does not add a login.
 
 - stdio servers are arbitrary commands. Only add servers you trust. The process runs as the same user as the app.
 - `workspace_run` is an arbitrary command in the bound project folder, and it runs as the same user as the app. Only bind folders you trust. Environment variables whose names look like keys, tokens, secrets, or passwords are removed before the command starts. `workspace_write` can create or replace files inside that folder. Paths that leave the project are refused, and secret filenames are refused.
 - Custom tools may call localhost and private addresses. That is deliberate, so a webhook on your machine works. `fetch_url` still refuses those addresses. Webhook redirects are checked again, metadata addresses such as `169.254.169.254` are blocked, and headers are dropped if a redirect leaves the original host.
 - Do not put secrets in a URL. Put them in environment variables or headers. Those values live under `data/`, which is gitignored, and are not included in API responses.
 - Inside Docker, a stdio command has to exist in the image (or a mounted path). `node scripts/demo-mcp.mjs` works because the image includes Node and this repo. A server on the host is reachable at `http://host.docker.internal:<port>/…`.
-- Compose publishes Meridian on `127.0.0.1:43123` and joins the tailnet through a Tailscale sidecar. Other devices on your tailnet open `http://meridian:43123`. That does not add a login to the app. Anyone allowed to reach that tailnet address can use it.
+- Compose publishes Meridian on `127.0.0.1:43123` only, and joins the tailnet through a Tailscale sidecar. Other devices on your tailnet open `http://meridian:43123` (the sidecar’s MagicDNS name), not the Docker host’s name. That does not add a login to the app. Anyone allowed to reach that tailnet address can use it. A checkout running `npm run dev` is reached at the host’s own MagicDNS name instead, because that process listens on `0.0.0.0`.
 
 ## Travel Planner
 
@@ -290,7 +293,7 @@ That script is the one on the [download page](https://tailscale.com/download). O
 ## Scripts
 
 ```bash
-npm run dev    # http://127.0.0.1:43123
+npm run dev    # 0.0.0.0:43123 — this machine at http://127.0.0.1:43123, or http://<magicdns-host>:43123 on your tailnet
 npm test       # vitest, including prompt assembly, memory limits, and the skill loader
 npm run lint
 npm run build

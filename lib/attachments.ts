@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 
+import { ATTACHMENT_TEXT_MAX_CHARS } from "@/lib/paste-text";
 import type { Attachment } from "@/lib/types";
 
 const MAX_FILES = 4;
-const MAX_TEXT_CHARS = 80_000;
+const MAX_TEXT_CHARS = ATTACHMENT_TEXT_MAX_CHARS;
 const MAX_IMAGE_CHARS = 1_200_000;
 const TEXT_TYPES = new Set([
   "text/plain",

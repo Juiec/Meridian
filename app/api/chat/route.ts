@@ -2,6 +2,7 @@ import { connection } from "next/server";
 
 import { runTurn } from "@/lib/agent";
 import { prepareAttachments, type IncomingAttachment } from "@/lib/attachments";
+import { CHAT_MESSAGE_MAX_CHARS } from "@/lib/paste-text";
 import { messageOf } from "@/lib/errors";
 import { jsonError, readBody } from "@/lib/http";
 import { claimRun, completionSignal, drainSteers, finishRun } from "@/lib/runs";
@@ -27,7 +28,9 @@ export async function POST(request: Request) {
   } else if (!content.trim() && prepared.attachments.length === 0) {
     return jsonError("Message is empty.");
   }
-  if (content.length > 32_000) return jsonError("Message is too long (max 32000 characters).");
+  if (content.length > CHAT_MESSAGE_MAX_CHARS) {
+    return jsonError(`Message is too long (max ${CHAT_MESSAGE_MAX_CHARS} characters).`);
+  }
 
   const session = getSession(sessionId);
   if (!session) return jsonError("Session not found.", 404);

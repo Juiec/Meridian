@@ -1,9 +1,9 @@
 "use client";
 
-import { PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import { ChevronRight, PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import Link from "next/link";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useAppState } from "@/components/app-state";
 import { readJson } from "@/components/client-api";
@@ -33,6 +33,19 @@ export function Inspector({
   const { skills, skippedSkills, memory, refreshMemory, refreshSkills } = useAppState();
   const [editing, setEditing] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const skillListRef = useRef<HTMLUListElement>(null);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const list = skillListRef.current;
+    const item = document.getElementById(`skill-row-${expanded}`);
+    if (!list || !item) return;
+    const listRect = list.getBoundingClientRect();
+    const itemRect = item.getBoundingClientRect();
+    if (itemRect.top < listRect.top) list.scrollTop -= listRect.top - itemRect.top;
+    else if (itemRect.bottom > listRect.bottom) list.scrollTop += itemRect.bottom - listRect.bottom;
+  }, [expanded, skills]);
 
   const rail = collapsed && !open;
 
@@ -41,7 +54,7 @@ export function Inspector({
       className={cn(
         "z-30 flex h-full shrink-0 flex-col overflow-hidden border-l border-border bg-card text-card-foreground transition-[width] duration-200 ease-out motion-reduce:transition-none",
         open
-          ? "fixed inset-y-0 right-0 w-[min(100%,24rem)] xl:static xl:w-[24rem]"
+          ? "fixed inset-y-0 right-0 w-[min(100%,24rem)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] xl:static xl:w-[24rem] xl:pt-0 xl:pb-0"
           : rail
             ? "hidden w-11 xl:flex"
             : "hidden w-[24rem] xl:flex",
@@ -85,34 +98,67 @@ export function Inspector({
           <p className="mt-2 text-sm leading-6">
             The prompt carries this index. The model loads a body with skill_view, or you can force one with /name. Saving a skill refreshes the index in existing chats on their next message.
           </p>
-          <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => setCreating(true)}>
+          <Button type="button" variant="outline" className="mt-3 h-11 w-full" onClick={() => setCreating(true)}>
             New skill
           </Button>
-          <ul className="mt-3 space-y-2">
-            {skills.map((skill) => (
-              <li key={skill.name} className="rounded-xl border border-border px-3 py-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="font-mono text-sm text-copper">{skill.name}</p>
-                  <span className="flex shrink-0 gap-3">
-                    <button
-                      type="button"
-                      className="text-sm underline-offset-2 hover:underline"
-                      onClick={() => setEditing(skill.name)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="text-sm underline-offset-2 hover:underline"
-                      onClick={() => onInsertSkill(skill.name)}
-                    >
-                      Insert
-                    </button>
-                  </span>
-                </div>
-                <p className="mt-1.5 text-sm leading-6">{skill.description}</p>
-              </li>
-            ))}
+          <ul
+            ref={skillListRef}
+            className="mt-3 max-h-[min(22rem,50dvh)] space-y-2 overflow-y-auto overscroll-contain"
+            aria-label="Skills"
+          >
+            {skills.length === 0 ? (
+              <li className="px-1 text-sm text-muted-foreground">No skills yet.</li>
+            ) : null}
+            {skills.map((skill) => {
+              const open = expanded === skill.name;
+              const panelId = `skill-panel-${skill.name}`;
+              const summary = skill.description.replace(/\s+/g, " ").trim();
+              return (
+                <li key={skill.name} id={`skill-row-${skill.name}`} className="overflow-hidden rounded-xl border border-border">
+                  <button
+                    type="button"
+                    className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left"
+                    aria-expanded={open}
+                    aria-controls={panelId}
+                    onClick={() => setExpanded(open ? null : skill.name)}
+                  >
+                    <ChevronRight
+                      className={cn(
+                        "size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none",
+                        open && "rotate-90",
+                      )}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-mono text-sm text-copper">{skill.name}</span>
+                      {summary ? (
+                        <span className="block truncate text-xs text-muted-foreground">{summary}</span>
+                      ) : null}
+                    </span>
+                  </button>
+                  {open ? (
+                    <div id={panelId} className="border-t border-border px-3 pt-2 pb-3">
+                      <p className="text-sm leading-6">{skill.description}</p>
+                      <div className="mt-2 flex gap-1">
+                        <button
+                          type="button"
+                          className="inline-flex min-h-11 items-center px-2 text-sm underline-offset-2 hover:underline"
+                          onClick={() => setEditing(skill.name)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="inline-flex min-h-11 items-center px-2 text-sm underline-offset-2 hover:underline"
+                          onClick={() => onInsertSkill(skill.name)}
+                        >
+                          Insert
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
           {skippedSkills.length > 0 ? (
             <p className="mt-2 text-sm text-destructive">
@@ -127,7 +173,10 @@ export function Inspector({
               setCreating(false);
               setEditing(null);
             }}
-            onSaved={refreshSkills}
+            onSaved={async (savedName) => {
+              await refreshSkills();
+              setExpanded(savedName || null);
+            }}
           />
         </section>
         <section>

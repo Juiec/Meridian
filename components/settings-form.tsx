@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Plus, Server, Star, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, Plus, Server, Star, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { useAppState } from "@/components/app-state";
 import { ToolsPanel } from "@/components/tools-panel";
@@ -23,6 +23,20 @@ function draftFromEndpoint(endpoint: PublicEndpoint): EndpointDraft {
   return { ...endpoint, apiKey: "", clearApiKey: false };
 }
 
+function endpointSummary(endpoint: EndpointDraft, isDefault: boolean): string {
+  const raw = endpoint.baseUrl.trim();
+  let where = "No URL yet";
+  if (raw) {
+    try {
+      where = new URL(raw).host;
+    } catch {
+      where = raw;
+    }
+  }
+  const model = endpoint.model.trim() || "No model";
+  return isDefault ? `${where} · ${model} · Default` : `${where} · ${model}`;
+}
+
 export function SettingsForm() {
   const openSidebar = useOpenSidebar();
   const { settings, refreshSettings, checkHealth, health, healthChecking } = useAppState();
@@ -32,6 +46,8 @@ export function SettingsForm() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
   if (settings && !seeded) {
     setSeeded(true);
@@ -46,7 +62,6 @@ export function SettingsForm() {
   function addEndpoint() {
     const id = crypto.randomUUID().replace(/-/g, "");
     setEndpoints((current) => [
-      ...current,
       {
         id,
         name: `Endpoint ${current.length + 1}`,
@@ -58,15 +73,21 @@ export function SettingsForm() {
         apiKey: "",
         clearApiKey: false,
       },
+      ...current,
     ]);
+    setExpandedId(id);
     setActiveEndpointId(id);
     setMessage(null);
     setError(null);
+    requestAnimationFrame(() => {
+      if (listRef.current) listRef.current.scrollTop = 0;
+    });
   }
 
   function removeEndpoint(id: string) {
     const remaining = endpoints.filter((endpoint) => endpoint.id !== id);
     setEndpoints(remaining);
+    setExpandedId((current) => (current === id ? null : current));
     if (activeEndpointId === id) setActiveEndpointId(remaining[0]?.id ?? "");
   }
 
@@ -121,41 +142,66 @@ export function SettingsForm() {
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-center gap-2 border-b border-border px-3 py-3 md:px-6">
         <SidebarToggle onOpen={openSidebar} />
-        <div>
+        <div className="min-w-0">
           <p className="font-display text-2xl leading-none">Settings</p>
           <p className="mt-1 text-xs text-muted-foreground">LM Studio, MCP servers, and custom tools. The browser never dials your model endpoints.</p>
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-6">
         <div className="mx-auto max-w-3xl">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="max-w-xl">
-              <p className="text-sm leading-6 text-muted-foreground">
-                Save a separate URL, API key, and default model for each host. New chats use the default endpoint;
-                existing chats keep their selected endpoint and model.
-              </p>
-            </div>
-            <Button type="button" variant="outline" onClick={addEndpoint}>
-              <Plus /> Add endpoint
-            </Button>
-          </div>
+          <p className="max-w-xl text-sm leading-6 text-muted-foreground">
+            Save a separate URL, API key, and default model for each host. New chats use the default endpoint;
+            existing chats keep their selected endpoint and model.
+          </p>
+          <Button type="button" variant="outline" className="mt-3 h-11 w-full sm:w-auto" onClick={addEndpoint}>
+            <Plus /> Add endpoint
+          </Button>
 
           <form
-            className="mt-5 space-y-4"
+            className="mt-3"
             onSubmit={(event) => {
               event.preventDefault();
               void save();
             }}
           >
-            {endpoints.map((endpoint, index) => (
-              <section key={endpoint.id} className="rounded-2xl border border-border bg-card p-4 md:p-5">
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-copper">
+            <ul
+              ref={listRef}
+              className="max-h-[min(28rem,55dvh)] space-y-2 overflow-y-auto overscroll-contain pr-0.5"
+              aria-label="Endpoints"
+            >
+            {endpoints.map((endpoint) => {
+              const open = expandedId === endpoint.id;
+              const panelId = `endpoint-panel-${endpoint.id}`;
+              const isDefault = activeEndpointId === endpoint.id;
+              return (
+              <li key={endpoint.id} className="overflow-hidden rounded-2xl border border-border bg-card">
+                <button
+                  type="button"
+                  className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left"
+                  aria-expanded={open}
+                  aria-controls={panelId}
+                  onClick={() => setExpandedId(open ? null : endpoint.id)}
+                >
+                  <ChevronRight
+                    className={cn(
+                      "size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none",
+                      open && "rotate-90",
+                    )}
+                  />
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-copper">
                     <Server className="size-4" />
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="min-w-44 flex-1 text-sm font-medium">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{endpoint.name || "Untitled endpoint"}</span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {endpointSummary(endpoint, isDefault)}
+                    </span>
+                  </span>
+                </button>
+                {open ? (
+                <div id={panelId} className="border-t border-border px-3 pt-3 pb-4 sm:px-4">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                      <label className="min-w-0 flex-1 text-sm font-medium">
                         Endpoint name
                         <Input
                           className="mt-1.5"
@@ -165,16 +211,16 @@ export function SettingsForm() {
                           maxLength={80}
                         />
                       </label>
-                      <div className="flex items-center gap-1">
+                      <div className="flex shrink-0 items-center gap-1 sm:pt-6">
                         <Button
                           type="button"
-                          variant={activeEndpointId === endpoint.id ? "secondary" : "outline"}
+                          variant={isDefault ? "secondary" : "outline"}
                           size="sm"
-                          aria-pressed={activeEndpointId === endpoint.id}
+                          aria-pressed={isDefault}
                           onClick={() => setActiveEndpointId(endpoint.id)}
                         >
-                          <Star className={activeEndpointId === endpoint.id ? "fill-current" : ""} />
-                          {activeEndpointId === endpoint.id ? "Default" : "Make default"}
+                          <Star className={isDefault ? "fill-current" : ""} />
+                          {isDefault ? "Default" : "Make default"}
                         </Button>
                         {endpoints.length > 1 ? (
                           <Button
@@ -201,7 +247,7 @@ export function SettingsForm() {
                       />
                     </label>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      <label className="block text-sm">
+                      <label className="block min-w-0 text-sm">
                         API key
                         <Input
                           className="mt-1.5"
@@ -232,7 +278,7 @@ export function SettingsForm() {
                           </span>
                         ) : null}
                       </label>
-                      <label className="block text-sm">
+                      <label className="block min-w-0 text-sm">
                         Default model id
                         <Input
                           className="mt-1.5"
@@ -271,7 +317,7 @@ export function SettingsForm() {
                               type="button"
                               aria-pressed={active}
                               className={cn(
-                                "rounded-md border px-2 py-1 font-mono text-[11px] transition-colors",
+                                "min-h-9 rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors",
                                 active
                                   ? "border-copper/60 bg-copper/10 text-copper"
                                   : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -284,19 +330,21 @@ export function SettingsForm() {
                         })}
                       </div>
                     ) : null}
-                  </div>
-                </div>
-                {index === 0 && endpoint.id === "default" ? (
-                  <p className="mt-3 pl-12 text-[11px] leading-5 text-muted-foreground">
+                {endpoint.id === "default" ? (
+                  <p className="mt-3 text-[11px] leading-5 text-muted-foreground">
                     Migrated from your existing single-endpoint settings.
                   </p>
                 ) : null}
-              </section>
-            ))}
+                </div>
+                ) : null}
+              </li>
+              );
+            })}
+            </ul>
 
-            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-            {message ? <p role="status" className="text-sm text-sage">{message}</p> : null}
-            <div className="flex flex-wrap gap-2">
+            {error ? <p role="alert" className="mt-3 text-sm text-destructive">{error}</p> : null}
+            {message ? <p role="status" className="mt-3 text-sm text-sage">{message}</p> : null}
+            <div className="mt-4 flex flex-wrap gap-2">
               <Button type="submit" disabled={saving || endpoints.length === 0}>
                 {saving ? "Saving…" : "Save endpoints"}
               </Button>
