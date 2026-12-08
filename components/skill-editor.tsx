@@ -34,7 +34,7 @@ export function SkillEditor({
   open: boolean;
   skillName: string | null;
   onClose: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (name: string) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -92,7 +92,7 @@ export function SkillEditor({
         body: JSON.stringify(payload),
       });
       await readJson(response);
-      await onSaved();
+      await onSaved(name.trim());
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the skill.");
@@ -107,7 +107,7 @@ export function SkillEditor({
     setError(null);
     try {
       await readJson(await fetch(`/api/skills/${encodeURIComponent(skillName)}`, { method: "DELETE" }));
-      await onSaved();
+      await onSaved("");
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete the skill.");
@@ -124,7 +124,7 @@ export function SkillEditor({
         else if (!skillName) resetBlank();
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="sm:max-h-[85dvh] sm:max-w-xl sm:overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{skillName ? `Edit ${skillName}` : "New skill"}</DialogTitle>
           <DialogDescription>
