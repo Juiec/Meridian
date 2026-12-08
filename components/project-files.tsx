@@ -611,7 +611,6 @@ function NameTag({
   onEditingChange: (value: boolean) => void;
   onRename: (next: string) => Promise<void>;
 }) {
-  const [draft, setDraft] = useState(name);
   const [error, setError] = useState<string | null>(null);
   const skipBlur = useRef(false);
   const closing = useRef(false);
@@ -626,10 +625,6 @@ function NameTag({
   }, []);
 
   useEffect(() => {
-    if (!editing) setDraft(name);
-  }, [editing, name]);
-
-  useEffect(() => {
     if (!editing) return;
     closing.current = false;
     const field = inputRef.current;
@@ -639,7 +634,7 @@ function NameTag({
 
   async function commit() {
     if (closing.current) return;
-    const next = draft.trim();
+    const next = inputRef.current?.value.trim() ?? "";
     if (!next || next === name) {
       closing.current = true;
       setError(null);
@@ -664,14 +659,13 @@ function NameTag({
       {editing ? (
         <input
           ref={inputRef}
-          value={draft}
+          defaultValue={name}
           aria-label={`Rename ${name}`}
           spellCheck={false}
           className="h-6 w-full min-w-0 rounded-md border border-ring bg-background px-1.5 text-sm outline-none"
           onClick={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
           onMouseDown={(event) => event.stopPropagation()}
-          onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             event.stopPropagation();
             if (event.key === "Enter") {
@@ -681,7 +675,6 @@ function NameTag({
             if (event.key === "Escape") {
               event.preventDefault();
               skipBlur.current = true;
-              setDraft(name);
               setError(null);
               onEditingChange(false);
             }

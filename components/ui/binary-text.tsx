@@ -43,7 +43,10 @@ export function BinaryText({
   const rootRef = useRef<HTMLSpanElement>(null);
   const onSettleRef = useRef(onSettle);
   const [playing, setPlaying] = useState(trigger === "mount");
-  onSettleRef.current = onSettle;
+
+  useEffect(() => {
+    onSettleRef.current = onSettle;
+  }, [onSettle]);
 
   useEffect(() => {
     if (trigger !== "view") return;

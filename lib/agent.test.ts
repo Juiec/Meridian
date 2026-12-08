@@ -277,7 +277,7 @@ describe("agent loop", () => {
         ];
       }),
     });
-    expect(calls).toBe(6);
+    expect(calls).toBe(8);
     expect(listMessages(session.id).some((message) => message.content.includes("The clock was checked."))).toBe(true);
   });
 

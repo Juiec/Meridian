@@ -12,6 +12,7 @@ import { SidebarToggle } from "@/components/sidebar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "cn";
+import { createEndpointId } from "@/lib/endpoint-id";
 import type { PublicEndpoint, PublicSettings } from "@/lib/types";
 
 type EndpointDraft = PublicEndpoint & {
@@ -44,7 +45,7 @@ export function SettingsForm() {
   }
 
   function addEndpoint() {
-    const id = crypto.randomUUID().replace(/-/g, "");
+    const id = createEndpointId();
     setEndpoints((current) => [
       ...current,
       {

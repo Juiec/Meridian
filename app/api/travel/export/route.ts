@@ -22,7 +22,9 @@ export async function GET(request: Request) {
       exportedAt: new Date(),
     });
     const filename = tripPdfFilename(session.title);
-    return new Response(pdf, {
+    const body = new ArrayBuffer(pdf.byteLength);
+    new Uint8Array(body).set(pdf);
+    return new Response(body, {
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename="${filename}"`,

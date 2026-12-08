@@ -18,7 +18,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [http://127.0.0.1:43123](http://127.0.0.1:43123).
+Open [http://127.0.0.1:43123](http://127.0.0.1:43123) locally, or `http://<tailscale-ip>:43123` from a device on your tailnet.
 
 `npm test` runs the agent, memory, skill, and client tests against a mock OpenAI server. Tailscale does not need to be running.
 
@@ -272,13 +272,13 @@ Install Tailscale as the Compose sidecar. Do not add it to the Meridian `Dockerf
 3. On the [Keys page](https://login.tailscale.com/admin/settings/keys), generate an auth key. Make it reusable, pre-approved, and non-ephemeral, and assign `tag:meridian` so the node is not owned by your user login. Copy the key when it is shown. It is not shown again.
 4. `cp .env.example .env`, then set `TS_AUTHKEY` to that key. `.env` is gitignored. Leave the key out of the Dockerfile and `docker-compose.yml`.
 5. `docker compose up --build`.
-6. `docker compose exec tailscale tailscale status` should list this node with a `100.x` address. From another device on the tailnet, open `http://meridian:43123`. For a machine that should stay signed in, open the Machines page and disable key expiry on `meridian`.
+6. `docker compose exec tailscale tailscale status` should list this node with a `100.x` address. From another device on the tailnet, open `http://meridian:43123` or `http://<tailscale-ip>:43123`. For a machine that should stay signed in, open the Machines page and disable key expiry on `meridian`.
 
 The sidecar logs in from `TS_AUTHKEY` on first start. `TS_STATE_DIR` points at the `tailscale-state` volume, and `TS_AUTH_ONCE=true` reuses that node on later starts instead of logging in again. `TS_USERSPACE=false` uses the tun device, with `net_admin` and `net_raw`. `TS_ACCEPT_DNS=true` installs MagicDNS in the shared network, so `LM_STUDIO_BASE_URL` can be `http://studio.tailnet-name.ts.net:1234/v1`. `TS_HOSTNAME=meridian` is the name other devices use.
 
-Compose publishes **43123** on `127.0.0.1` only. A server on the Docker host is `http://host.docker.internal:1234/v1`. That name is on the sidecar's hosts file, which Meridian uses because it shares the sidecar network.
+Compose publishes **43123** on `127.0.0.1` on the Docker host for local access; tailnet devices connect directly to the sidecar's Tailscale IP or `meridian` MagicDNS name on port **43123**. A server on the Docker host is `http://host.docker.internal:1234/v1`. That name is on the sidecar's hosts file, which Meridian uses because it shares the sidecar network.
 
-`npm run dev` does not start this sidecar. When LM Studio is on another machine and you are not using Compose, install the client on each of those machines instead. On Linux:
+`npm run dev` listens on all interfaces at port **43123**, so from another tailnet device use `http://<tailscale-ip>:43123` (or the machine's MagicDNS name). The host running the app needs Tailscale connected and its firewall must allow port **43123** on the tailnet interface. The dev server allows Tailscale IP and `*.ts.net` origins for its development assets. `npm run dev` does not start the sidecar. When LM Studio is on another machine and you are not using Compose, install the client on each of those machines instead. On Linux:
 
 ```bash
 curl -fsSL https://tailscale.com/install.sh | sh
@@ -290,7 +290,7 @@ That script is the one on the [download page](https://tailscale.com/download). O
 ## Scripts
 
 ```bash
-npm run dev    # http://127.0.0.1:43123
+npm run dev    # http://127.0.0.1:43123 (or http://<tailscale-ip>:43123 on your tailnet)
 npm test       # vitest, including prompt assembly, memory limits, and the skill loader
 npm run lint
 npm run build

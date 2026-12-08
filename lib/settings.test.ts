@@ -116,8 +116,10 @@ describe("settings", () => {
     expect(profiles).not.toContain("cloud-secret-value");
     expect(profiles).not.toContain("apiKey");
     expect(secrets).toContain("cloud-secret-value");
-    expect(statSync(endpointSecretsPath()).mode & 0o777).toBe(0o600);
-    expect(statSync(path.dirname(endpointSecretsPath())).mode & 0o777).toBe(0o700);
+    if (process.platform !== "win32") {
+      expect(statSync(endpointSecretsPath()).mode & 0o777).toBe(0o600);
+      expect(statSync(path.dirname(endpointSecretsPath())).mode & 0o777).toBe(0o700);
+    }
     const pub = toPublicSettings(getSettings("cloud"));
     expect(pub.apiKeySet).toBe(true);
     expect(pub.apiKeyHint).toBe("••••alue");

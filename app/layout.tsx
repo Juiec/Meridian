@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Fraunces, Geist, Geist_Mono } from "next/font/google";
+import Script from "next/script";
 
 import { AppStateProvider } from "@/components/app-state";
 import { Shell } from "@/components/shell";
@@ -47,10 +48,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <AppStateProvider>
           <Shell>{children}</Shell>
         </AppStateProvider>
-      {/* impeccable-live-start */}
-<script src="http://localhost:8400/live.js?token=6f107925-6ec9-4617-bfcd-1091b4905605"></script>
-{/* impeccable-live-end */}
-</body>
+        {/* impeccable-live-start */}
+        <Script
+          src="http://localhost:8400/live.js?token=6f107925-6ec9-4617-bfcd-1091b4905605"
+          strategy="afterInteractive"
+        />
+        {/* impeccable-live-end */}
+      </body>
     </html>
   );
 }
