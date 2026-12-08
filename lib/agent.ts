@@ -7,6 +7,7 @@ import {
 import { isAbortError, messageOf } from "@/lib/errors";
 import { streamCompletion, type ApiMessage, type CompletionDelta, type CompletionRequest } from "@/lib/lmstudio";
 import { readEntries } from "@/lib/memory";
+import { CHAT_MESSAGE_MAX_CHARS } from "@/lib/paste-text";
 import { assembleSystemPrompt, skillsChangedNote } from "@/lib/prompt";
 import { getSettings } from "@/lib/settings";
 import { filterToolsForMode } from "@/lib/chat-mode";
@@ -386,7 +387,9 @@ export async function runTurn(input: {
   const content = input.content.trim();
   const attachments = input.attachments ?? [];
   if (!content && attachments.length === 0) throw new Error("Message is empty.");
-  if (content.length > 32_000) throw new Error("Message is too long (max 32000 characters).");
+  if (content.length > CHAT_MESSAGE_MAX_CHARS) {
+    throw new Error(`Message is too long (max ${CHAT_MESSAGE_MAX_CHARS} characters).`);
+  }
 
   const session = getSession(input.sessionId);
   if (!session) throw new Error("Session not found.");

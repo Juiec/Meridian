@@ -632,7 +632,9 @@ export function Sidebar({
     <aside
       className={cn(
         "z-30 flex h-full w-[min(100%,18.5rem)] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground",
-        open ? "fixed inset-y-0 left-0 flex md:static" : "hidden md:flex",
+        open
+          ? "fixed inset-y-0 left-0 flex pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:static md:pt-0 md:pb-0"
+          : "hidden md:flex",
       )}
     >
       <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">

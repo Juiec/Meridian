@@ -1,13 +1,20 @@
 "use client";
 
 import { ArrowUp, Paperclip, RotateCcw, Square, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { LiveThinkingText } from "@/components/ui/binary-text";
 import { Textarea } from "@/components/ui/textarea";
 import type { ChatMode } from "@/lib/chat-mode";
 import { modeLabel } from "@/lib/chat-mode";
+import {
+  LONG_PASTE_CHARS,
+  MAX_COMPOSER_ATTACHMENTS,
+  decidePlainPaste,
+  insertedText,
+  plainTextFromPaste,
+} from "@/lib/paste-text";
 import { parseSkillCommand } from "@/lib/skill-command";
 import {
   MODE_ITEMS,
@@ -79,6 +86,7 @@ export function Composer({
   const fileRef = useRef<HTMLInputElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const pendingCaret = useRef<number | null>(null);
+  const pasteHandled = useRef(false);
   const [caret, setCaret] = useState(0);
   const [highlight, setHighlight] = useState(0);
   const [highlightQuery, setHighlightQuery] = useState("");
@@ -162,7 +170,7 @@ export function Composer({
     if (!list) return;
     const next = [...attachments];
     for (const file of Array.from(list)) {
-      if (next.length >= 4) {
+      if (next.length >= MAX_COMPOSER_ATTACHMENTS) {
         onAttachError("Attach at most 4 files.");
         break;
       }
@@ -188,6 +196,44 @@ export function Composer({
     }
     onAttachments(next);
     if (fileRef.current) fileRef.current.value = "";
+  }
+
+  function takeLongPaste(pasted: string, nextDraft: string) {
+    const decision = decidePlainPaste({
+      before: draft,
+      after: nextDraft,
+      pasted,
+      existingNames: attachments.map((file) => file.name),
+      attachmentCount: attachments.length,
+      now: new Date(),
+    });
+    if (decision.action === "insert") return false;
+    onDraft(decision.draft);
+    if (decision.action === "reject") {
+      onAttachError(decision.error);
+      return true;
+    }
+    onAttachments([
+      ...attachments,
+      { name: decision.name, mediaType: "text/plain", text: decision.text },
+    ]);
+    return true;
+  }
+
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const data = event.clipboardData;
+    const text = plainTextFromPaste({
+      fileCount: data?.files?.length ?? 0,
+      fileItemCount: data ? Array.from(data.items).filter((item) => item.kind === "file").length : 0,
+      text: data?.getData("text/plain") ?? "",
+    });
+    if (!text || text.length < LONG_PASTE_CHARS) return;
+    const area = event.currentTarget;
+    const start = area.selectionStart ?? draft.length;
+    const end = area.selectionEnd ?? start;
+    event.preventDefault();
+    pasteHandled.current = true;
+    takeLongPaste(text, draft.slice(0, start) + text + draft.slice(end));
   }
 
   let previousKind: SlashKind | null = null;
@@ -263,7 +309,7 @@ export function Composer({
                     type="button"
                     aria-label={`Remove ${file.name}`}
                     onClick={() => onAttachments(attachments.filter((item) => item !== file))}
-                    className="flex size-5 items-center justify-center rounded-full hover:bg-background"
+                    className="flex size-8 items-center justify-center rounded-full hover:bg-background"
                   >
                     <X className="size-3" />
                   </button>
@@ -280,8 +326,22 @@ export function Composer({
             aria-controls="slash-menu"
             aria-autocomplete="list"
             aria-activedescendant={menuOpen && matches.length > 0 ? `slash-item-${activeIndex}` : undefined}
+            onPaste={onPaste}
             onChange={(event) => {
-              onDraft(event.target.value);
+              const next = event.target.value;
+              if (pasteHandled.current) {
+                pasteHandled.current = false;
+                if (next !== draft) event.target.value = draft;
+                rememberCaret(event.target);
+                return;
+              }
+              const found = insertedText(draft, next);
+              if (found && found.inserted.length >= LONG_PASTE_CHARS) {
+                takeLongPaste(found.inserted, next);
+                rememberCaret(event.target);
+                return;
+              }
+              onDraft(next);
               rememberCaret(event.target);
             }}
             onSelect={(event) => rememberCaret(event.currentTarget)}
@@ -331,7 +391,7 @@ export function Composer({
             }
             className="min-h-16 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
           />
-          <div className="flex items-center justify-between gap-3 px-1 pb-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-1">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Chat mode">
                 {(["agent", "ask", "plan"] as const).map((mode) => (
