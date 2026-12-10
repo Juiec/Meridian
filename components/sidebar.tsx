@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ChevronRight, Compass, Folder, FolderInput, ImageIcon, Menu, Pencil, Plus, Settings, Star, Trash2, Upload, X } from "lucide-react";
+import { Archive, ChevronRight, Folder, FolderInput, Menu, Pencil, Plus, Star, Trash2, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -122,9 +122,11 @@ function TravelSessionListFromUrl({
 
 export function Sidebar({
   open,
+  panelOpen,
   onClose,
 }: {
   open: boolean;
+  panelOpen: boolean;
   onClose: () => void;
 }) {
   const pathname = usePathname();
@@ -631,10 +633,11 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "z-30 flex h-full w-[min(100%,18.5rem)] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground",
+        "z-40 h-full w-[min(100%,18.5rem)] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground",
         open
-          ? "fixed inset-y-0 left-0 flex pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:static md:pt-0 md:pb-0"
-          : "hidden md:flex",
+          ? "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:flex max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)]"
+          : "max-md:hidden",
+        panelOpen ? "md:static md:flex md:pt-0 md:pb-0" : "md:hidden",
       )}
     >
       <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
@@ -655,31 +658,7 @@ export function Sidebar({
           </Button>
         </div>
       </div>
-      <nav aria-label="Studios" className="space-y-0.5 border-b border-sidebar-border px-3 pb-3">
-        <Link
-          href="/images"
-          onClick={onClose}
-          className={cn(
-            "flex items-center gap-2 rounded-lg px-2 py-2 text-sm",
-            pathname === "/images" ? "bg-sidebar-accent text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/60",
-          )}
-        >
-          <ImageIcon className="size-4 text-copper" />
-          Image Studio
-        </Link>
-        <Link
-          href="/travel"
-          onClick={onClose}
-          className={cn(
-            "flex items-center gap-2 rounded-lg px-2 py-2 text-sm",
-            pathname === "/travel" ? "bg-sidebar-accent text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/60",
-          )}
-        >
-          <Compass className="size-4 text-copper" />
-          Travel Planner
-        </Link>
-      </nav>
-      <div className="space-y-2 px-3 pt-3 pb-3">
+      <div className="space-y-2 px-3 pt-1 pb-3">
         <div className="flex gap-3 px-1" role="tablist" aria-label="Sidebar">
           <button
             type="button"
@@ -977,17 +956,6 @@ export function Sidebar({
           <Upload className="size-4" />
           Import JSON
         </button>
-        <Link
-          href="/settings"
-          onClick={onClose}
-          className={cn(
-            "flex items-center gap-2 rounded-lg px-2 py-2 text-sm",
-            pathname === "/settings" ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
-          )}
-        >
-          <Settings className="size-4" />
-          Settings
-        </Link>
         <p className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
           <span
             className={cn(

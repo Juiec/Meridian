@@ -52,9 +52,9 @@ export function Inspector({
   return (
     <aside
       className={cn(
-        "z-30 flex h-full shrink-0 flex-col overflow-hidden border-l border-border bg-card text-card-foreground transition-[width] duration-200 ease-out motion-reduce:transition-none",
+        "flex h-full shrink-0 flex-col overflow-hidden border-l border-border bg-card text-card-foreground transition-[width] duration-200 ease-out motion-reduce:transition-none",
         open
-          ? "fixed inset-y-0 right-0 w-[min(100%,24rem)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] xl:static xl:w-[24rem] xl:pt-0 xl:pb-0"
+          ? "fixed inset-y-0 right-0 z-30 w-[min(100%,24rem)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] xl:static xl:z-auto xl:w-[24rem] xl:pt-0 xl:pb-0"
           : rail
             ? "hidden w-11 xl:flex"
             : "hidden w-[24rem] xl:flex",

@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 
 import { useAppState } from "@/components/app-state";
 import { readJson } from "@/components/client-api";
+import { getDeskCollapsed, getDeskSheet, subscribeDesk, writeDeskCollapsed, writeDeskSheet } from "@/components/desk-state";
 import {
   claimTurn,
   clearFlight,
@@ -42,40 +43,6 @@ type DetailResponse = {
   messages: StoredMessage[];
 };
 
-function readStoredDesk(): boolean {
-  try {
-    return localStorage.getItem("meridian-desk-collapsed") === "1";
-  } catch {
-    return false;
-  }
-}
-
-let deskCollapsedValue = false;
-const deskListeners = new Set<() => void>();
-
-function subscribeDesk(listener: () => void) {
-  deskListeners.add(listener);
-  return () => {
-    deskListeners.delete(listener);
-  };
-}
-
-function getDeskCollapsed() {
-  return deskCollapsedValue;
-}
-
-function writeDeskCollapsed(next: boolean) {
-  deskCollapsedValue = next;
-  try {
-    localStorage.setItem("meridian-desk-collapsed", next ? "1" : "0");
-  } catch {
-    /* The choice still applies for this visit. */
-  }
-  for (const listener of deskListeners) listener();
-}
-
-if (typeof window !== "undefined") deskCollapsedValue = readStoredDesk();
-
 export function ChatScreen({
   embedded = false,
   embeddedSessionId,
@@ -111,9 +78,9 @@ export function ChatScreen({
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [streamedQuestion, setStreamedQuestion] = useState<ToolPart | null>(null);
   const deskCollapsed = useSyncExternalStore(subscribeDesk, getDeskCollapsed, () => false);
+  const deskSheet = useSyncExternalStore(subscribeDesk, getDeskSheet, () => false);
   const [toolCatalog, setToolCatalog] = useState<ComposerTool[]>([]);
   const [modelDraft, setModelDraft] = useState("");
   const [modelFor, setModelFor] = useState<string | null>(null);
@@ -922,7 +889,7 @@ export function ChatScreen({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Open skills and memory"
-                onClick={() => setInspectorOpen(true)}
+                onClick={() => writeDeskSheet(true)}
                 className="xl:hidden"
               >
                 <PanelRight />
@@ -1054,23 +1021,23 @@ export function ChatScreen({
       </section>
       {!embedded ? (
         <Inspector
-          open={inspectorOpen}
+          open={deskSheet}
           collapsed={deskCollapsed}
           onToggleCollapsed={toggleDesk}
-          onClose={() => setInspectorOpen(false)}
+          onClose={() => writeDeskSheet(false)}
           systemPrompt={threadDetail?.systemPrompt ?? null}
           onInsertSkill={(name) => {
             setDraft((current) => insertSkillToken(current, name));
-            setInspectorOpen(false);
+            writeDeskSheet(false);
           }}
         />
       ) : null}
-      {!embedded && inspectorOpen ? (
+      {!embedded && deskSheet ? (
         <button
           type="button"
           aria-label="Close skills and memory"
           className="fixed inset-0 z-20 bg-black/40 xl:hidden"
-          onClick={() => setInspectorOpen(false)}
+          onClick={() => writeDeskSheet(false)}
         />
       ) : null}
     </div>
