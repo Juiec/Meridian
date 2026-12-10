@@ -12,6 +12,7 @@ export async function GET() {
     name: skill.name,
     description: skill.description,
     path: skill.rel,
+    origin: skill.origin,
     disableModelInvocation: skill.disableModelInvocation,
     files: skill.files,
   }));

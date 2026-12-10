@@ -20,7 +20,7 @@ The agent sits in front of a model the user already runs. Meridian does not supp
 
 ## Operating Context
 
-The person uses it in a browser against a local Next.js server (`npm run dev` on port 43123, or Docker Compose). `npm run desktop` opens that server in a native window on this machine’s Tailscale address. The server talks to an OpenAI-compatible endpoint they configure. Sessions, skills, memory, and secrets stay on that machine (`data/`, `.agents/skills/`, `agent/`). User skills in `~/.agents/skills/` are read too. A Compose stack can join their tailnet. That path stays private and does not add a login. The desk is where they edit skills, memory, identity, and see tools. Chat modes are Agent, Ask, and Plan.
+The person uses it in a browser against a local Next.js server (`npm run dev` on port 43123, or Docker Compose). `npm run desktop` opens that server in a native window on this machine’s Tailscale address. The server talks to an OpenAI-compatible endpoint they configure. Sessions, skills, memory, and secrets stay on that machine (`data/`, `.agents/skills/`, `agent/`). User skills in `~/.agents/skills/` are read too. A Compose stack can join their tailnet. That path stays private and does not add a login. The desk is where they search skills already on the machine, shape a new skill brief, edit memory and identity, and see tools. Chat modes are Agent, Ask, and Plan.
 
 ## Capabilities and Constraints
 
