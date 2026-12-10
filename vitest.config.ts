@@ -6,7 +6,7 @@ export default defineConfig({
   test: {
     environment: "node",
     fileParallelism: false,
-    include: ["lib/**/*.test.ts"],
+    include: ["lib/**/*.test.ts", "desktop/**/*.test.mjs"],
   },
   resolve: {
     alias: {
