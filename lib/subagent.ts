@@ -14,6 +14,18 @@ import {
   visibleMessages,
 } from "@/lib/sessions";
 import { getProject } from "@/lib/projects";
+import {
+  REPEATED_STEP,
+  absorbStreamedThinking,
+  assistantApiMessage,
+  createThoughtSplitter,
+  passReasoningTokens,
+  reasoningInOpenRound,
+  reasoningIsLooping,
+  repeatedStep,
+  takeReasoning,
+  withPassInstructions,
+} from "@/lib/reasoning";
 import { resolveTurnCalls } from "@/lib/text-tool-calls";
 import { parseToolArguments, projectSkillRoots, TOOLS, type ToolDefinition } from "@/lib/tools";
 import { workspaceInstructions } from "@/lib/workspace";
@@ -123,22 +135,14 @@ function toApi(sessionId: string): ApiMessage[] {
       content: "I'll continue from that summary and finish the task.",
     });
   }
-  for (const message of visibleMessages(session)) {
+  const history = visibleMessages(session);
+  for (let index = 0; index < history.length; index += 1) {
+    const message = history[index];
     if (message.role === "user" || message.role === "note") {
       api.push({ role: "user", content: message.content });
     } else if (message.role === "assistant") {
-      const calls = message.toolCalls ?? [];
-      api.push({
-        role: "assistant",
-        content: calls.length > 0 ? message.content || null : message.content,
-        tool_calls: calls.length
-          ? calls.map((call) => ({
-              id: call.id,
-              type: "function" as const,
-              function: { name: call.name, arguments: call.arguments || "{}" },
-            }))
-          : undefined,
-      });
+      const apiMessage = assistantApiMessage(message, reasoningInOpenRound(history, index));
+      if (apiMessage) api.push(apiMessage);
     } else if (message.role === "tool") {
       api.push({
         role: "tool",
@@ -228,6 +232,7 @@ export async function runSubagent(input: {
 
   let passes = 0;
   let budget = SUBAGENT_MAX_PASSES;
+  let forceAnswer = false;
   const applySteers = (texts: string[]) => {
     if (texts.length === 0) return false;
     for (const text of texts) {
@@ -239,6 +244,7 @@ export async function runSubagent(input: {
       input.onSteered?.(text);
     }
     if (passes >= budget) budget = Math.min(passes + 1, SUBAGENT_MAX_PASSES + 1);
+    forceAnswer = false;
     return true;
   };
   try {
@@ -248,17 +254,23 @@ export async function runSubagent(input: {
       }
       passes = pass;
       applySteers(input.pullSteers?.() ?? []);
-      const forceText = pass >= budget;
+      const forceText = pass >= budget || forceAnswer;
       status(`Subagent pass ${pass} of ${budget} · ${request.title}`);
       compactSubagentSession(child.id);
       const current = getSession(child.id);
       if (!current) return { ok: false, error: "Subagent session disappeared.", sessionId: child.id };
 
-      const messages: ApiMessage[] = [{ role: "system", content: current.systemPrompt }, ...toApi(child.id)];
+      const messages: ApiMessage[] = [
+        { role: "system", content: withPassInstructions(current.systemPrompt, pass, forceText) },
+        ...toApi(child.id),
+      ];
       if (forceText) {
         messages.push({
           role: "user",
-          content: "Answer now from the results you have. Do not call tools.",
+          content:
+            pass >= budget
+              ? "Answer now from the results you have. Do not call tools."
+              : REPEATED_STEP,
         });
       }
 
@@ -277,7 +289,14 @@ export async function runSubagent(input: {
 
       let text = "";
       let reasoning = "";
+      let looped = false;
+      const thoughts = createThoughtSplitter();
       const acc: Acc[] = [];
+      const capturePending = () => {
+        const flushed = thoughts.flush();
+        if (flushed.prose) text += flushed.prose;
+        if (flushed.thinking) reasoning = absorbStreamedThinking(reasoning, flushed.thinking).buffer;
+      };
       try {
         for await (const delta of input.complete({
           baseUrl: settings.baseUrl,
@@ -286,21 +305,40 @@ export async function runSubagent(input: {
           messages,
           tools: forceText ? undefined : definitions,
           temperature: forceText ? 0.3 : 0.4,
-          reasoningTokens: settings.reasoningTokens ?? undefined,
+          reasoningTokens: passReasoningTokens(settings.reasoningTokens, !forceText),
           answerTokens: settings.answerTokens ?? undefined,
           signal: input.completionSignal?.() ?? input.signal,
         })) {
           if (input.signal?.aborted) break;
-          if (delta.type === "text") text += delta.text;
-          else if (delta.type === "reasoning") reasoning += delta.text;
-          else if (delta.type === "tool_delta" && !forceText) accumulate(acc, delta);
+          if (delta.type === "text") {
+            const split = thoughts.push(delta.text);
+            if (split.prose) text += split.prose;
+            if (split.thinking) {
+              reasoning = absorbStreamedThinking(reasoning, split.thinking).buffer;
+              if (reasoningIsLooping(reasoning)) looped = true;
+            }
+          } else if (delta.type === "reasoning") {
+            const taken = takeReasoning(reasoning, delta.text);
+            reasoning = taken.buffer;
+            if (taken.looping) looped = true;
+          } else if (delta.type === "tool_delta" && !forceText && !looped) {
+            accumulate(acc, delta);
+          }
+          if (looped) break;
         }
       } catch (err) {
         if (isAbortError(err) || input.signal?.aborted) {
           const texts = input.signal?.aborted ? [] : (input.pullSteers?.() ?? []);
           if (texts.length > 0) {
-            const spoken = text.trim() || reasoning.trim();
-            if (spoken) insertMessage({ sessionId: child.id, role: "assistant", content: spoken });
+            capturePending();
+            if (text.trim() || reasoning.trim()) {
+              insertMessage({
+                sessionId: child.id,
+                role: "assistant",
+                content: text,
+                reasoning: reasoning.trim() || null,
+              });
+            }
             applySteers(texts);
             continue;
           }
@@ -313,16 +351,40 @@ export async function runSubagent(input: {
         return { ok: false, error: "Stopped before the subagent finished.", title: request.title, sessionId: child.id };
       }
 
-      const resolved = resolveTurnCalls(text, forceText ? [] : finishedCalls(acc, pass), pass, !forceText);
+      capturePending();
+      const resolved = resolveTurnCalls(text, looped || forceText ? [] : finishedCalls(acc, pass), pass, !forceText && !looped);
       text = resolved.prose;
       const toolCalls = resolved.calls;
-      const spoken = text.trim() || (toolCalls.length === 0 ? reasoning.trim() : "");
-      if (spoken || toolCalls.length > 0) {
+      if (toolCalls.length > 0 && repeatedStep(listMessages(child.id), reasoning, toolCalls)) {
+        if (text.trim() || reasoning.trim()) {
+          insertMessage({
+            sessionId: child.id,
+            role: "assistant",
+            content: text,
+            reasoning: reasoning.trim() || null,
+          });
+        }
+        forceAnswer = true;
+        continue;
+      }
+      if (looped && !text.trim() && !forceText) {
+        if (reasoning.trim()) {
+          insertMessage({
+            sessionId: child.id,
+            role: "assistant",
+            content: "",
+            reasoning: reasoning.trim(),
+          });
+        }
+        forceAnswer = true;
+        continue;
+      }
+      if (text.trim() || reasoning.trim() || toolCalls.length > 0) {
         insertMessage({
           sessionId: child.id,
           role: "assistant",
-          content: spoken,
-          reasoning: reasoning.trim() && spoken !== reasoning.trim() ? reasoning.trim() : null,
+          content: text.trim(),
+          reasoning: reasoning.trim() || null,
           toolCalls: toolCalls.length ? toolCalls : null,
         });
       }
@@ -358,6 +420,18 @@ export async function runSubagent(input: {
   const messages = listMessages(child.id);
   const answer = finalAnswer(messages);
   if (!answer) {
+    const thought = [...messages].reverse().find((message) => message.role === "assistant" && message.reasoning?.trim());
+    if (thought) {
+      return {
+        ok: true,
+        title: request.title,
+        message: "Finished without a separate answer.",
+        result: "The subagent stopped after thinking and did not produce an answer.",
+        tools: toolNames(messages),
+        sessionId: child.id,
+        passes,
+      };
+    }
     return {
       ok: false,
       error: "The subagent finished without an answer.",

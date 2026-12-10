@@ -83,4 +83,23 @@ describe("groupMessages", () => {
       expect(part.awaitingUser).toBe(true);
     }
   });
+
+  it("keeps each pass of thinking and folds a near copy into the longer one", () => {
+    const short = "I should read the file and report what it says to the user.";
+    const items = groupMessages([
+      message({ id: "u", seq: 1, role: "user", content: "Read it" }),
+      message({
+        id: "a1",
+        seq: 2,
+        role: "assistant",
+        reasoning: short,
+        toolCalls: [{ id: "c1", name: "workspace_read", arguments: "{}" }],
+      }),
+      message({ id: "t", seq: 3, role: "tool", toolCallId: "c1", toolName: "workspace_read", content: "body" }),
+      message({ id: "a2", seq: 4, role: "assistant", reasoning: `${short} Then answer.`, content: "Done." }),
+    ]);
+    expect(items[1]?.kind).toBe("assistant");
+    if (items[1]?.kind !== "assistant") return;
+    expect(items[1].reasoning).toEqual([`${short} Then answer.`]);
+  });
 });

@@ -176,4 +176,23 @@ describe("subagent", () => {
     expect(steered).toEqual(["Skip the lookup. Just say pears."]);
     expect(calls).toBe(2);
   });
+
+  it("does not hand the parent a think trace", async () => {
+    const parent = createSession();
+    const result = await runSubagent({
+      parentSessionId: parent.id,
+      rawArgs: JSON.stringify({ task: "Think about pears.", context: "Pears." }),
+      complete: async function* () {
+        yield { type: "reasoning", text: "The user wants a long chain of thought about pears and nothing else." };
+        yield { type: "text", text: "<think>Keep thinking about pears.</think>" };
+        yield { type: "finish", reason: "stop" };
+      },
+    });
+    expect(result.ok).toBe(true);
+    expect(result.result).toBe("The subagent stopped after thinking and did not produce an answer.");
+    const assistant = listMessages(String(result.sessionId)).find((message) => message.role === "assistant");
+    expect(assistant?.content).toBe("");
+    expect(assistant?.reasoning).toContain("Keep thinking about pears.");
+    expect(assistant?.reasoning).not.toContain("<think>");
+  });
 });

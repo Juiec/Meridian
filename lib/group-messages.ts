@@ -1,4 +1,5 @@
 import { ASK_USER_NAME } from "@/lib/ask-user";
+import { foldReasoningBlocks } from "@/lib/reasoning";
 import type { StoredMessage, ToolCallRecord } from "@/lib/types";
 
 export type ToolPart = {
@@ -29,7 +30,7 @@ export type TranscriptItem =
   | {
       kind: "assistant";
       id: string;
-      reasoning: string;
+      reasoning: string[];
       parts: Array<{ kind: "text"; text: string } | ToolPart>;
     };
 
@@ -38,7 +39,7 @@ export function groupMessages(messages: StoredMessage[]): TranscriptItem[] {
   let current: Extract<TranscriptItem, { kind: "assistant" }> | null = null;
 
   const flush = () => {
-    if (current && (current.parts.length > 0 || current.reasoning)) items.push(current);
+    if (current && (current.parts.length > 0 || current.reasoning.length > 0)) items.push(current);
     current = null;
   };
 
@@ -63,10 +64,10 @@ export function groupMessages(messages: StoredMessage[]): TranscriptItem[] {
       continue;
     }
     if (!current) {
-      current = { kind: "assistant", id: message.id, reasoning: "", parts: [] };
+      current = { kind: "assistant", id: message.id, reasoning: [], parts: [] };
     }
     if (message.role === "assistant") {
-      if (message.reasoning) current.reasoning = `${current.reasoning}${message.reasoning}`;
+      if (message.reasoning) current.reasoning = foldReasoningBlocks(current.reasoning, message.reasoning);
       if (message.content.trim()) current.parts.push({ kind: "text", text: message.content });
       for (const call of message.toolCalls ?? []) {
         current.parts.push(toolPart(call, message.createdAt));

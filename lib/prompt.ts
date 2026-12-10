@@ -94,7 +94,7 @@ export function assembleSystemPrompt(input: {
   const context = loadProjectContext();
   const volatile = [
     "# Skills index",
-    "Scan this list before you reply. If one skill clearly matches, load it with skill_view before you do the work. Descriptions are routing hints, not the procedure.",
+    "If one skill clearly matches the task, load it with skill_view before the first tool call. Descriptions are routing hints, not the procedure.",
     renderSkillsIndex(visible),
     "# Memory snapshot",
     renderMemorySnapshot("memory" satisfies MemoryTarget, input.memoryEntries),

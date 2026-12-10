@@ -17,6 +17,8 @@ export type ApiMessage = {
     function: { name: string; arguments: string };
   }>;
   tool_call_id?: string;
+  /** Qwen thinking field. Set on an open tool-call turn, omitted once that turn has ended. */
+  reasoning_content?: string;
 };
 
 export type CompletionRequest = {
@@ -119,10 +121,8 @@ export function deltasFromChoice(choice: ChoiceChunk | undefined): CompletionDel
     if (typeof payload.content === "string" && payload.content) {
       out.push({ type: "text", text: payload.content });
     }
-    const reasoning = payload.reasoning_content || payload.reasoning;
-    if (typeof reasoning === "string" && reasoning) {
-      out.push({ type: "reasoning", text: reasoning });
-    }
+    const reasoning = oneReasoning(payload);
+    if (reasoning) out.push({ type: "reasoning", text: reasoning });
     if (Array.isArray(payload.tool_calls)) {
       payload.tool_calls.forEach((call, position) => {
         out.push({
@@ -213,21 +213,36 @@ export async function* streamCompletion(
   if (!reader) throw new LmStudioError("LM Studio returned an empty stream.");
   const decoder = new TextDecoder();
   let buffer = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const consumed = consumeSseBuffer(buffer);
-    buffer = consumed.rest;
-    for (const event of consumed.events) {
-      yield* parseSseEvent(event);
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const consumed = consumeSseBuffer(buffer);
+      buffer = consumed.rest;
+      for (const event of consumed.events) {
+        yield* parseSseEvent(event);
+      }
     }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      const consumed = consumeSseBuffer(`${buffer}\n\n`);
+      for (const event of consumed.events) yield* parseSseEvent(event);
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
   }
-  buffer += decoder.decode();
-  if (buffer.trim()) {
-    const consumed = consumeSseBuffer(`${buffer}\n\n`);
-    for (const event of consumed.events) yield* parseSseEvent(event);
+}
+
+function oneReasoning(payload: { reasoning?: string | null; reasoning_content?: string | null }): string {
+  const primary = typeof payload.reasoning_content === "string" ? payload.reasoning_content : "";
+  const secondary = typeof payload.reasoning === "string" ? payload.reasoning : "";
+  if (!primary) return secondary;
+  if (!secondary) return primary;
+  if (primary.startsWith(secondary) || secondary.startsWith(primary)) {
+    return primary.length >= secondary.length ? primary : secondary;
   }
+  return primary;
 }
 
 export async function listModels(input: {

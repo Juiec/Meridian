@@ -267,10 +267,12 @@ function TranscriptEntry({
     return <p className="text-center text-xs tracking-wide text-muted-foreground">{item.content.split("\n")[0]}</p>;
   }
   const parts = item.parts.filter((part) => !isOpenQuestion(part, pendingToolCallId));
-  if (!item.reasoning && parts.length === 0) return null;
+  if (item.reasoning.length === 0 && parts.length === 0) return null;
   return (
     <article className="max-w-[46rem] space-y-3 text-[15px]">
-      {item.reasoning ? <Thinking text={item.reasoning} /> : null}
+      {item.reasoning.map((block, index) => (
+        <Thinking key={`${item.id}-think-${index}`} text={block} />
+      ))}
       <TurnParts parts={parts} onConfirmImage={onConfirmImage} />
     </article>
   );
