@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowUp, Paperclip, RotateCcw, Square, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { ArrowUp, ChevronDown, Paperclip, RotateCcw, Square, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type ComponentProps } from "react";
 
 import { Button } from "@/components/ui/button";
 import { LiveThinkingText } from "@/components/ui/binary-text";
@@ -20,6 +20,7 @@ import {
   MODE_ITEMS,
   applySlashSelection,
   filterSlashItems,
+  insertSkillToken,
   slashTokenAt,
   stripLeadingMode,
   type SlashItem,
@@ -105,6 +106,8 @@ export function Composer({
   const [highlight, setHighlight] = useState(0);
   const [highlightQuery, setHighlightQuery] = useState("");
   const [closedFor, setClosedFor] = useState<string | null>(null);
+  const [modeMenu, setModeMenu] = useState(false);
+  const modeMenuRef = useRef<HTMLDivElement>(null);
   const canSend = (draft.trim().length > 0 || attachments.length > 0) && !running && !disabledReason;
   const canSteer = running && draft.trim().length > 0 && attachments.length === 0 && !disabledReason;
   const calledMode = parseSkillCommand(draft)?.mode;
@@ -152,6 +155,22 @@ export function Composer({
     if (!menuOpen) return;
     document.getElementById(`slash-item-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
   }, [menuOpen, activeIndex, tokenKey]);
+
+  useEffect(() => {
+    if (!modeMenu) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setModeMenu(false);
+    }
+    function onPointer(event: PointerEvent) {
+      if (!modeMenuRef.current?.contains(event.target as Node)) setModeMenu(false);
+    }
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [modeMenu]);
 
   useEffect(() => {
     if (!/^\s*\/(?:ask|plan|agent)(?:-mode)?\s+/i.test(draft)) return;
@@ -418,9 +437,66 @@ export function Composer({
             }
             className="min-h-16 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
           />
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-1 max-md:flex-nowrap">
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Chat mode">
+              <div ref={modeMenuRef} className="relative shrink-0 md:hidden">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  className={`${MODE_FACE[shownMode]} disabled:opacity-100`}
+                  aria-haspopup="menu"
+                  aria-expanded={modeMenu}
+                  aria-label={`Chat mode ${modeLabel(shownMode)}${compactionEnabled ? ", compaction on" : ", compaction off"}`}
+                  disabled={running}
+                  onClick={() => setModeMenu((open) => !open)}
+                >
+                  {modeLabel(shownMode)}
+                  <ChevronDown />
+                </Button>
+                {modeMenu ? (
+                  <div
+                    role="menu"
+                    aria-label="Chat mode"
+                    className="absolute bottom-full left-0 z-30 mb-2 w-44 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-md"
+                  >
+                    {(["agent", "ask", "plan"] as const).map((mode) => {
+                      const selected = shownMode === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          className={`flex w-full rounded-lg px-2 py-1.5 text-left text-xs ${selected ? MODE_FACE[mode] : "hover:bg-muted"}`}
+                          onClick={() => {
+                            chooseMode(mode);
+                            setModeMenu(false);
+                          }}
+                        >
+                          {modeLabel(mode)}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={compactionEnabled}
+                      disabled={running || !canCompact}
+                      className={`flex w-full rounded-lg px-2 py-1.5 text-left text-xs hover:bg-muted disabled:opacity-50 ${
+                        compactionEnabled ? "text-[var(--sage)]" : "text-muted-foreground"
+                      }`}
+                      onClick={() => {
+                        onCompaction(!compactionEnabled);
+                        setModeMenu(false);
+                      }}
+                    >
+                      Compact {compactionEnabled ? "on" : "off"}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+              <div className="hidden shrink-0 items-center gap-0.5 md:flex" role="group" aria-label="Chat mode">
                 {(["agent", "ask", "plan"] as const).map((mode) => {
                   const selected = shownMode === mode;
                   return (
@@ -445,8 +521,8 @@ export function Composer({
                 variant="ghost"
                 className={
                   compactionEnabled
-                    ? "bg-[color-mix(in_oklch,var(--sage)_18%,transparent)]! text-[var(--sage)]! hover:bg-[color-mix(in_oklch,var(--sage)_28%,transparent)]!"
-                    : "text-muted-foreground"
+                    ? "hidden bg-[color-mix(in_oklch,var(--sage)_18%,transparent)]! text-[var(--sage)]! hover:bg-[color-mix(in_oklch,var(--sage)_28%,transparent)]! md:inline-flex"
+                    : "hidden text-muted-foreground md:inline-flex"
                 }
                 aria-pressed={compactionEnabled}
                 aria-label={compactionEnabled ? "Compaction on" : "Compaction off"}
@@ -530,6 +606,76 @@ export function Composer({
       </div>
     </form>
   );
+}
+
+export function ComposerDock({
+  seed = null,
+  onSeedApplied,
+  skillInsert = null,
+  clearDraft = 0,
+  onSend,
+  onSteerText,
+  ...props
+}: Omit<ComponentProps<typeof Composer>, "draft" | "onDraft" | "onSubmit" | "onSteer"> & {
+  seed?: string | null;
+  onSeedApplied?: () => void;
+  skillInsert?: { id: number; name: string } | null;
+  clearDraft?: number;
+  onSend: (text: string, mode: ChatMode | null) => void;
+  onSteerText: (text: string) => boolean | Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState("");
+  const [appliedSeed, setAppliedSeed] = useState<string | null>(null);
+  const [appliedInsert, setAppliedInsert] = useState<number | null>(null);
+  const [appliedClear, setAppliedClear] = useState(0);
+  if (seed && seed !== appliedSeed) {
+    setAppliedSeed(seed);
+    setDraft((current) => {
+      if (!current.trim()) return seed;
+      if (current.includes(seed)) return current;
+      return `${current.replace(/\s+$/, "")}\n${seed}`;
+    });
+  }
+  if (skillInsert && skillInsert.id !== appliedInsert) {
+    setAppliedInsert(skillInsert.id);
+    setDraft((current) => insertSkillToken(current, skillInsert.name));
+  }
+  if (clearDraft !== appliedClear) {
+    setAppliedClear(clearDraft);
+    if (clearDraft > 0) setDraft("");
+  }
+  useEffect(() => {
+    if (!seed) return;
+    onSeedApplied?.();
+    document.getElementById("composer")?.focus();
+  }, [seed, onSeedApplied]);
+  useEffect(() => {
+    if (!skillInsert || skillInsert.id !== appliedInsert) return;
+    document.getElementById("composer")?.focus();
+  }, [skillInsert, appliedInsert]);
+
+  function send() {
+    const parsed = parseSkillCommand(draft);
+    const content = (parsed?.mode ? stripLeadingMode(draft) : draft).trim();
+    if (parsed?.mode) props.onMode(parsed.mode);
+    if ((!content && props.attachments.length === 0) || props.running) {
+      if (parsed?.mode) setDraft("");
+      return;
+    }
+    setDraft("");
+    onSend(content, parsed?.mode ?? null);
+  }
+
+  function steer() {
+    const content = draft.trim();
+    if (!content || !props.running || props.attachments.length > 0) return;
+    setDraft("");
+    void Promise.resolve(onSteerText(content)).then((ok) => {
+      if (!ok) setDraft(content);
+    });
+  }
+
+  return <Composer {...props} draft={draft} onDraft={setDraft} onSubmit={send} onSteer={steer} />;
 }
 
 function readFile(file: File, mode: "text"): Promise<string>;

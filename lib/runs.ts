@@ -1,3 +1,6 @@
+import type { AgentEvent } from "@/lib/types";
+import { emptyDraft, noteDraft, type RunDraft } from "@/lib/run-draft";
+
 const STEER_MAX = 8;
 const STEER_CHARS = 8_000;
 
@@ -5,6 +8,7 @@ type Run = {
   stop: AbortController;
   generation: AbortController;
   steers: string[];
+  draft: RunDraft;
 };
 
 const runs = new Map<string, Run>();
@@ -12,8 +16,33 @@ const runs = new Map<string, Run>();
 export function claimRun(sessionId: string): AbortController | null {
   if (runs.has(sessionId)) return null;
   const stop = new AbortController();
-  runs.set(sessionId, { stop, generation: new AbortController(), steers: [] });
+  runs.set(sessionId, { stop, generation: new AbortController(), steers: [], draft: emptyDraft() });
   return stop;
+}
+
+export function runActive(sessionId: string): boolean {
+  const run = runs.get(sessionId);
+  return Boolean(run && !run.stop.signal.aborted);
+}
+
+export function runDraft(sessionId: string): RunDraft | null {
+  const run = runs.get(sessionId);
+  if (!run || run.stop.signal.aborted) return null;
+  return run.draft;
+}
+
+export function noteRunEvent(sessionId: string, event: AgentEvent): void {
+  const run = runs.get(sessionId);
+  if (!run) return;
+  run.draft = noteDraft(run.draft, event);
+}
+
+/** Ends the turn. A dropped browser connection does not call this. */
+export function stopRun(sessionId: string): boolean {
+  const run = runs.get(sessionId);
+  if (!run || run.stop.signal.aborted) return false;
+  run.stop.abort();
+  return true;
 }
 
 export function finishRun(sessionId: string): void {

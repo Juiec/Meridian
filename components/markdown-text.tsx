@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy } from "lucide-react";
-import { isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { isValidElement, memo, useEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 
 import { splitToolCallText, type TextSpan } from "@/lib/text-tool-calls";
@@ -121,7 +121,7 @@ function TextToolCallBlock({ span }: { span: Extract<TextSpan, { kind: "call" }>
 }
 
 /** Model prose. A textual tool call stays literal so its file body is not parsed as markdown. */
-export function AssistantText({ text }: { text: string }) {
+export const AssistantText = memo(function AssistantText({ text }: { text: string }) {
   const spans = splitToolCallText(text);
   if (spans.length === 1 && spans[0].kind === "prose") return <MarkdownText text={spans[0].text} />;
   return (
@@ -135,7 +135,7 @@ export function AssistantText({ text }: { text: string }) {
       )}
     </div>
   );
-}
+});
 
 export function MarkdownText({ text }: { text: string }) {
   return (

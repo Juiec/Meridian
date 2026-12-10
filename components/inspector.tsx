@@ -3,7 +3,7 @@
 import { PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import Link from "next/link";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { useAppState } from "@/components/app-state";
 import { readJson } from "@/components/client-api";
@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { MemoryStoreView } from "@/lib/types";
 import { cn } from "cn";
 
-export function Inspector({
+export const Inspector = memo(function Inspector({
   open,
   collapsed,
   onToggleCollapsed,
@@ -130,7 +130,7 @@ export function Inspector({
       )}
     </aside>
   );
-}
+});
 
 function MemoryEditor({
   title,

@@ -17,8 +17,10 @@ import {
   subscribeFlights,
   updateFlight,
   type Flight,
+  type FlightLive,
 } from "@/components/live-flight";
-import { Composer, type ComposerAttachment, type ComposerTool } from "@/components/composer";
+import { ComposerDock, type ComposerAttachment, type ComposerTool } from "@/components/composer";
+import { SessionMenu } from "@/components/session-menu";
 import { Inspector } from "@/components/inspector";
 import { QuestionCard } from "@/components/question-card";
 import { useOpenSidebar } from "@/components/shell-context";
@@ -29,10 +31,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { askAnswerPayload, findPendingQuestion } from "@/lib/ask-user";
 import type { ChatMode } from "@/lib/chat-mode";
-import { parseSkillCommand } from "@/lib/skill-command";
-import { stripLeadingMode } from "@/lib/slash-menu";
 import { CONTEXT_CLEANED_PREFIX, type ContextUsage } from "@/lib/context-usage";
-import { insertSkillToken } from "@/lib/slash-menu";
+import { unpersistedDraft, type RunDraft } from "@/lib/run-draft";
 import { readSse } from "@/lib/sse";
 import { extractTextToolCalls } from "@/lib/text-tool-calls";
 import type { AgentEvent, SessionRecord, StoredMessage } from "@/lib/types";
@@ -41,7 +41,21 @@ import type { ToolsOverview } from "@/lib/tool-types";
 type DetailResponse = {
   session: SessionRecord;
   messages: StoredMessage[];
+  running?: boolean;
+  draft?: RunDraft | null;
 };
+
+function liveFromDraft(messages: StoredMessage[], draft: RunDraft | null | undefined): FlightLive {
+  const visible = unpersistedDraft(messages, draft ?? null);
+  const parts: LivePart[] = [];
+  if (visible?.reasoning) parts.push({ kind: "reasoning", text: visible.reasoning });
+  if (visible?.text) parts.push({ kind: "text", text: visible.text });
+  return { parts, status: visible?.status || "Thinking" };
+}
+
+function settledStatus(messages: StoredMessage[]): string | null {
+  return findPendingQuestion(messages) ? "Waiting for your answer" : null;
+}
 
 export function ChatScreen({
   embedded = false,
@@ -68,14 +82,12 @@ export function ChatScreen({
     assignProject,
   } = useAppState();
   const activeSessionId = embedded ? embeddedSessionId ?? null : selectedSessionId;
-  const [focusTick, setFocusTick] = useState(0);
-  const [appliedSeed, setAppliedSeed] = useState<string | null>(null);
   const [detail, setDetail] = useState<SessionRecord | null>(null);
   const [titleOverride, setTitleOverride] = useState<{ sessionId: string; title: string } | null>(null);
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [threadError, setThreadError] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
+  const [skillInsert, setSkillInsert] = useState<{ id: number; name: string } | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamedQuestion, setStreamedQuestion] = useState<ToolPart | null>(null);
@@ -95,6 +107,8 @@ export function ChatScreen({
   const [showJump, setShowJump] = useState(false);
   const sendingRef = useRef(false);
   const localId = useRef(0);
+  const streamOpen = useRef<string | null>(null);
+  const followers = useRef(new Set<string>());
   const viewRef = useRef(activeSessionId);
   viewRef.current = activeSessionId;
 
@@ -122,28 +136,14 @@ export function ChatScreen({
   messagesRef.current = flight?.messages ?? messages;
   detailRef.current = flight?.detail ?? detail;
 
-  if (!embedded && composerSeed && composerSeed !== appliedSeed) {
-    setAppliedSeed(composerSeed);
-    setDraft((current) => {
-      if (!current.trim()) return composerSeed;
-      if (current.includes(composerSeed)) return current;
-      return `${current.replace(/\s+$/, "")}\n${composerSeed}`;
-    });
-    setFocusTick((value) => value + 1);
-  }
-
-  useEffect(() => {
-    if (!embedded && composerSeed) queueComposer(null);
-  }, [composerSeed, embedded, queueComposer]);
-
-  useEffect(() => {
-    if (focusTick === 0) return;
-    document.getElementById("composer")?.focus();
-  }, [focusTick]);
-
-  function toggleDesk() {
-    writeDeskCollapsed(!deskCollapsed);
-  }
+  const toggleDesk = useCallback(() => {
+    writeDeskCollapsed(!getDeskCollapsed());
+  }, []);
+  const closeDesk = useCallback(() => writeDeskSheet(false), []);
+  const insertSkill = useCallback((name: string) => {
+    setSkillInsert({ id: Date.now(), name });
+    writeDeskSheet(false);
+  }, []);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -188,6 +188,89 @@ export function ChatScreen({
     }
   }, [refreshContext]);
 
+  const followRemote = useCallback((sessionId: string) => {
+    if (followers.current.has(sessionId) || streamOpen.current === sessionId) return;
+    followers.current.add(sessionId);
+    void (async () => {
+      try {
+        for (;;) {
+          if (!flightFor(sessionId)?.running) break;
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          if (!flightFor(sessionId)?.running) break;
+          const loaded = await readSession(sessionId);
+          if (!loaded || !flightFor(sessionId)?.running) break;
+          if (loaded.running) {
+            const live = liveFromDraft(loaded.messages, loaded.draft);
+            updateFlight(sessionId, (current) => ({
+              ...current,
+              messages: loaded.messages.length > 0 ? loaded.messages : current.messages,
+              detail: loaded.session ?? current.detail,
+              live: streamOpen.current === sessionId ? current.live : live,
+              status: streamOpen.current === sessionId ? current.status : live.status,
+            }));
+            continue;
+          }
+          updateFlight(sessionId, (current) => ({
+            ...current,
+            messages: loaded.messages,
+            detail: loaded.session ?? current.detail,
+            live: null,
+            running: false,
+            streamError: null,
+            status: settledStatus(loaded.messages),
+          }));
+          break;
+        }
+      } finally {
+        followers.current.delete(sessionId);
+      }
+    })();
+  }, []);
+
+  const adoptRemote = useCallback((sessionId: string, loaded: DetailResponse) => {
+    if (loaded.running && streamOpen.current === sessionId) return;
+    if (!loaded.running) {
+      if (flightFor(sessionId)?.running) {
+        updateFlight(sessionId, (current) => ({
+          ...current,
+          messages: loaded.messages,
+          detail: loaded.session,
+          live: null,
+          running: false,
+          streamError: null,
+          status: settledStatus(loaded.messages),
+        }));
+      }
+      return;
+    }
+    const live = liveFromDraft(loaded.messages, loaded.draft);
+    if (!flightFor(sessionId)) {
+      startFlight({
+        sessionId,
+        messages: loaded.messages,
+        live,
+        status: live.status,
+        running: true,
+        streamError: null,
+        streamedQuestion: null,
+        detail: loaded.session,
+        abort: new AbortController(),
+        startedAt: Date.now(),
+        round: null,
+      });
+    } else {
+      updateFlight(sessionId, (current) => ({
+        ...current,
+        messages: loaded.messages.length > 0 ? loaded.messages : current.messages,
+        detail: loaded.session ?? current.detail,
+        running: true,
+        live,
+        status: live.status,
+      }));
+    }
+    followRemote(sessionId);
+  }, [followRemote]);
+
   useEffect(() => {
     if (!activeSessionId || flightFor(activeSessionId)) return;
     const ac = new AbortController();
@@ -203,14 +286,37 @@ export function ChatScreen({
         setModelDraft(data.session.model);
         void refreshContext(activeSessionId);
         setEndpointDraft(data.session.endpointId);
-        setStatus(findPendingQuestion(data.messages) ? "Waiting for your answer" : null);
+        setStatus(settledStatus(data.messages));
+        if (data.running) adoptRemote(activeSessionId, data);
       } catch (err) {
         if (ac.signal.aborted) return;
         setThreadError(err instanceof Error ? err.message : "Could not open the session.");
       }
     })();
     return () => ac.abort();
-  }, [activeSessionId, flightPresent, refreshContext]);
+  }, [activeSessionId, flightPresent, refreshContext, adoptRemote]);
+
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState === "hidden") return;
+      const id = viewRef.current;
+      if (!id) return;
+      void readSession(id).then((loaded) => {
+        if (!loaded || viewRef.current !== id) return;
+        if (loaded.running || flightFor(id)?.running) adoptRemote(id, loaded);
+        else if (!flightFor(id)?.running) {
+          setMessages(loaded.messages);
+          setDetail(loaded.session);
+        }
+      });
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+    };
+  }, [adoptRemote]);
 
   useEffect(() => {
     if (!flightSettled || !activeSessionId) return;
@@ -279,6 +385,7 @@ export function ChatScreen({
     let settledMessages = seed.messages;
     let settledDetail = seed.detail;
     let failed: string | null = null;
+    let follow = false;
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -290,17 +397,25 @@ export function ChatScreen({
         const data = (await response.json().catch(() => ({}))) as { error?: string };
         throw new Error(data.error || `Request failed (${response.status})`);
       }
-      await readSse(response, (name, data) => {
-        const event = data as AgentEvent;
-        if (event && typeof event === "object" && "type" in event) {
-          if (event.type === "done" && event.awaiting === "question") waiting = true;
-          applyEvent(event, sessionId);
-        } else if (name === "error") {
-          updateFlight(sessionId, (current) => ({ ...current, streamError: "The stream returned an unreadable event." }));
-        }
-      });
+      streamOpen.current = sessionId;
+      try {
+        await readSse(response, (name, data) => {
+          const event = data as AgentEvent;
+          if (event && typeof event === "object" && "type" in event) {
+            if (event.type === "done" && event.awaiting === "question") waiting = true;
+            applyEvent(event, sessionId);
+          } else if (name === "error") {
+            updateFlight(sessionId, (current) => ({ ...current, streamError: "The stream returned an unreadable event." }));
+          }
+        });
+      } finally {
+        if (streamOpen.current === sessionId) streamOpen.current = null;
+      }
       const loaded = await readSession(sessionId);
-      if (loaded) {
+      if (loaded?.running) {
+        follow = true;
+        adoptRemote(sessionId, loaded);
+      } else if (loaded) {
         settledMessages = loaded.messages;
         settledDetail = loaded.session;
         waiting = findPendingQuestion(loaded.messages) !== null;
@@ -308,8 +423,26 @@ export function ChatScreen({
       await refreshSessions();
       await refreshMemory();
     } catch (err) {
-      const aborted = err instanceof Error && err.name === "AbortError";
-      if (!aborted) {
+      if (streamOpen.current === sessionId) streamOpen.current = null;
+      const userStop = abort.signal.aborted;
+      const loaded = await readSession(sessionId);
+      if (!userStop && loaded?.running) {
+        follow = true;
+        adoptRemote(sessionId, loaded);
+      } else if (loaded) {
+        settledMessages = loaded.messages;
+        settledDetail = loaded.session;
+        waiting = findPendingQuestion(loaded.messages) !== null;
+        const saved = loaded.messages.some((message) => !seed.messages.some((item) => item.id === message.id));
+        if (!userStop && !saved) {
+          failed = err instanceof Error ? err.message : "The turn failed.";
+          updateFlight(sessionId, (current) => ({
+            ...current,
+            messages: current.messages.filter((message) => !message.id.startsWith("local-")),
+            streamError: failed,
+          }));
+        }
+      } else if (!userStop) {
         failed = err instanceof Error ? err.message : "The turn failed.";
         updateFlight(sessionId, (current) => ({
           ...current,
@@ -317,12 +450,12 @@ export function ChatScreen({
           streamError: failed,
         }));
       }
-      const loaded = await readSession(sessionId);
-      if (loaded) {
-        settledMessages = loaded.messages;
-        settledDetail = loaded.session;
-      }
     } finally {
+      if (follow) {
+        void refreshSessions();
+        void refreshMemory();
+        return;
+      }
       const stopped = abort.signal.aborted;
       updateFlight(sessionId, (current) => ({
         ...current,
@@ -525,34 +658,67 @@ export function ChatScreen({
     }
   }
 
-  function send() {
-    const parsed = parseSkillCommand(draft);
-    const content = (parsed?.mode ? stripLeadingMode(draft) : draft).trim();
-    const files = attachments;
-    if (parsed?.mode) void setMode(parsed.mode);
-    if ((!content && files.length === 0) || running) {
-      if (parsed?.mode) setDraft("");
+  const [draftClear, setDraftClear] = useState(0);
+  const noteNearBottom = useCallback((near: boolean) => {
+    if (!near) {
+      leftBottom.current = true;
       return;
     }
+    if (leftBottom.current) setShowJump(false);
+  }, []);
+  const retryOpen = useCallback(() => {
+    const id = viewRef.current;
+    if (id) void load(id);
+  }, [load]);
+  const confirmImage = useCallback(async (toolCallId: string) => {
+    const sessionId = viewRef.current;
+    if (!sessionId) return;
+    const data = await readJson<{ content: string }>(
+      await fetch("/api/images/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, toolCallId }),
+      }),
+    );
+    const apply = (current: StoredMessage[]) =>
+      current.map((message) =>
+        message.role === "tool" && message.toolCallId === toolCallId ? { ...message, content: data.content } : message,
+      );
+    setMessages(apply);
+    updateFlight(sessionId, (current) => ({ ...current, messages: apply(current.messages) }));
+  }, []);
+
+  function sendFromComposer(content: string, mode: ChatMode | null) {
+    const files = attachments;
     setShowJump(true);
     leftBottom.current = false;
-    setDraft("");
     setAttachments([]);
-    void submit(content, files, parsed?.mode ?? null);
+    void submit(content, files, mode);
   }
 
   function chooseDirection(label: string) {
     if (running || sendingRef.current) return;
-    setDraft("");
+    setDraftClear((value) => value + 1);
     document.getElementById("composer")?.focus();
     void submit(label, []);
   }
 
-  async function steer() {
-    const content = draft.trim();
-    if (!content || !activeSessionId || !running || attachments.length > 0) return;
+  async function stopTurn() {
+    const id = activeSessionId;
+    if (!id) return;
+    updateFlight(id, (current) => ({ ...current, status: "Stopping" }));
+    const response = await fetch(`/api/sessions/${id}/stop`, { method: "POST" });
+    if (response.status === 409) {
+      const loaded = await readSession(id);
+      if (loaded) adoptRemote(id, loaded);
+      return;
+    }
+    if (!response.ok) setStreamError("Could not stop the turn.");
+  }
+
+  async function steer(content: string) {
+    if (!content || !activeSessionId || !running || attachments.length > 0) return false;
     setStreamError(null);
-    setDraft("");
     localId.current += 1;
     const optimistic: StoredMessage = {
       id: `local-${localId.current}`,
@@ -588,8 +754,9 @@ export function ChatScreen({
         messages: current.messages.filter((message) => message.id !== optimistic.id),
         streamError: err instanceof Error ? err.message : "Could not steer.",
       }));
-      setDraft(content);
+      return false;
     }
+    return true;
   }
 
   async function retryLast() {
@@ -727,175 +894,247 @@ export function ChatScreen({
         : null;
   const foldedThroughSeq =
     threadDetail?.compactedSummary?.startsWith(CONTEXT_CLEANED_PREFIX) ? threadDetail.compactedUntilSeq : null;
-  const cleanControls = threadDetail ? (
-    <div className="flex items-center gap-1.5">
-      {threadDetail.purpose === "travel" && tripDays.length > 0 ? (
-        <label className="flex items-center gap-1.5">
-          <span className="hidden text-[11px] tracking-wide text-muted-foreground uppercase sm:inline">Day</span>
-          <select
-            aria-label="Day to keep in context"
-            className="h-8 rounded-lg border border-input bg-background px-2 text-xs"
-            value={focusDay ?? tripDays[tripDays.length - 1]}
-            disabled={running || cleaning}
-            onChange={(event) => {
-              const next = Number(event.target.value);
-              setTripDayState((current) =>
-                current && current.id === travelPlanId ? { ...current, focus: next } : current,
-              );
-            }}
-          >
-            {tripDays.map((day) => (
-              <option key={day} value={day}>
-                Day {day}
-              </option>
-            ))}
-          </select>
+  function cleanControls(stacked: boolean) {
+    if (!threadDetail) return null;
+    return (
+      <div className={stacked ? "flex flex-col gap-2" : "flex items-center gap-1.5"}>
+        {threadDetail.purpose === "travel" && tripDays.length > 0 ? (
+          <label className={stacked ? "flex flex-col gap-1" : "flex items-center gap-1.5"}>
+            <span className={stacked ? "text-[11px] tracking-wide text-muted-foreground uppercase" : "hidden text-[11px] tracking-wide text-muted-foreground uppercase sm:inline"}>Day</span>
+            <select
+              aria-label="Day to keep in context"
+              className={stacked ? "h-8 w-full rounded-lg border border-input bg-background px-2 text-xs" : "h-8 rounded-lg border border-input bg-background px-2 text-xs"}
+              value={focusDay ?? tripDays[tripDays.length - 1]}
+              disabled={running || cleaning}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                setTripDayState((current) =>
+                  current && current.id === travelPlanId ? { ...current, focus: next } : current,
+                );
+              }}
+            >
+              {tripDays.map((day) => (
+                <option key={day} value={day}>
+                  Day {day}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={stacked ? "h-8 justify-start px-2 text-xs" : "h-8 px-2 text-xs"}
+          disabled={running || cleaning}
+          onClick={() => void cleanContext()}
+        >
+          {cleaning ? "Cleaning" : "Clean context"}
+        </Button>
+      </div>
+    );
+  }
+  function endpointControls(stacked: boolean) {
+    const labelClass = stacked
+      ? "text-[11px] tracking-wide text-muted-foreground uppercase"
+      : "hidden text-[11px] tracking-wide text-muted-foreground uppercase sm:inline";
+    return (
+      <>
+        {(settings?.endpoints.length ?? 0) > 1 ? (
+          <label className={stacked ? "flex flex-col gap-1" : "flex items-center gap-1.5"}>
+            <span className={labelClass}>Host</span>
+            <select
+              aria-label="Endpoint for this session"
+              className={stacked ? "h-8 w-full rounded-lg border border-input bg-background px-2 text-xs" : "h-8 max-w-36 rounded-lg border border-input bg-background px-2 text-xs md:max-w-48"}
+              value={selectedEndpointId}
+              disabled={!threadDetail || running}
+              onChange={(event) => {
+                const nextEndpointId = event.target.value;
+                const nextEndpoint = settings?.endpoints.find((endpoint) => endpoint.id === nextEndpointId);
+                const nextModel =
+                  nextEndpoint?.models.includes(modelDraft)
+                    ? modelDraft
+                    : nextEndpoint?.model || nextEndpoint?.models[0] || "";
+                setEndpointDraft(nextEndpointId);
+                setModelDraft(nextModel);
+                void saveModel(nextModel, nextEndpointId);
+              }}
+            >
+              {settings?.endpoints.map((endpoint) => (
+                <option key={endpoint.id} value={endpoint.id}>{endpoint.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <label className={stacked ? "flex flex-col gap-1" : "flex min-w-0 items-center gap-2"}>
+          <span className={labelClass}>Model</span>
+          {modelChoices.length > 0 ? (
+            <select
+              aria-label="Model for this session"
+              className={stacked ? "h-8 w-full rounded-lg border border-input bg-background px-2 text-xs" : "h-8 w-44 rounded-lg border border-input bg-background px-2 text-xs md:w-80"}
+              value={modelDraft || threadDetail?.model || selectedEndpoint?.model || ""}
+              disabled={!threadDetail || running}
+              onChange={(event) => {
+                setModelDraft(event.target.value);
+                void saveModel(event.target.value);
+              }}
+            >
+              {!modelDraft || modelChoices.includes(modelDraft) ? null : <option value={modelDraft}>{modelDraft}</option>}
+              {modelChoices.map((id) => (
+                <option key={id} value={id}>{id}</option>
+              ))}
+            </select>
+          ) : (
+            <Input
+              value={modelDraft}
+              onChange={(event) => setModelDraft(event.target.value)}
+              onBlur={() => void saveModel()}
+              placeholder={selectedEndpoint?.model || "model id"}
+              aria-label="Model id for this session"
+              className={stacked ? "w-full" : "w-32 md:w-56"}
+              disabled={!threadDetail || running}
+            />
+          )}
         </label>
-      ) : null}
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="h-8 px-2 text-xs"
-        disabled={running || cleaning}
-        onClick={() => void cleanContext()}
-      >
-        {cleaning ? "Cleaning" : "Clean context"}
-      </Button>
-    </div>
-  ) : null;
-  const endpointControls = (
-    <>
-      {(settings?.endpoints.length ?? 0) > 1 ? (
-        <label className="flex items-center gap-1.5">
-          <span className="hidden text-[11px] tracking-wide text-muted-foreground uppercase sm:inline">Host</span>
-          <select
-            aria-label="Endpoint for this session"
-            className="h-8 max-w-36 rounded-lg border border-input bg-background px-2 text-xs md:max-w-48"
-            value={selectedEndpointId}
-            disabled={!threadDetail || running}
-            onChange={(event) => {
-              const nextEndpointId = event.target.value;
-              const nextEndpoint = settings?.endpoints.find((endpoint) => endpoint.id === nextEndpointId);
-              const nextModel =
-                nextEndpoint?.models.includes(modelDraft)
-                  ? modelDraft
-                  : nextEndpoint?.model || nextEndpoint?.models[0] || "";
-              setEndpointDraft(nextEndpointId);
-              setModelDraft(nextModel);
-              void saveModel(nextModel, nextEndpointId);
+      </>
+    );
+  }
+  function phoneActions(close: () => void) {
+    return (
+      <>
+        {!embedded && activeSummary?.projectName && activeSessionId ? (
+          <p className="text-xs text-copper">
+            <span className="break-words">Working in {activeSummary.projectName}</span>{" "}
+            <button
+              type="button"
+              className="text-muted-foreground underline-offset-2 hover:underline"
+              onClick={() => {
+                void assignProject(activeSessionId, null);
+                close();
+              }}
+            >
+              Leave
+            </button>
+          </p>
+        ) : null}
+        <ContextMeter usage={threadDetail ? contextUsage : null} />
+        {cleanControls(true)}
+        {threadDetail && !embedded ? (
+          <>
+            <Button type="button" variant="ghost" size="sm" className="justify-start" onClick={() => { void download("md", headerTitle); close(); }}>
+              Export markdown
+            </Button>
+            <Button type="button" variant="ghost" size="sm" className="justify-start" onClick={() => { void download("json", headerTitle); close(); }}>
+              Export JSON
+            </Button>
+          </>
+        ) : null}
+        {endpointControls(true)}
+        {!embedded ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="justify-start"
+            onClick={() => {
+              writeDeskSheet(true);
+              close();
             }}
           >
-            {settings?.endpoints.map((endpoint) => (
-              <option key={endpoint.id} value={endpoint.id}>{endpoint.name}</option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      <label className="flex min-w-0 items-center gap-2">
-        <span className="hidden text-[11px] tracking-wide text-muted-foreground uppercase sm:inline">Model</span>
-        {modelChoices.length > 0 ? (
-          <select
-            aria-label="Model for this session"
-            className="h-8 w-44 rounded-lg border border-input bg-background px-2 text-xs md:w-80"
-            value={modelDraft || threadDetail?.model || selectedEndpoint?.model || ""}
-            disabled={!threadDetail || running}
-            onChange={(event) => {
-              setModelDraft(event.target.value);
-              void saveModel(event.target.value);
-            }}
-          >
-            {!modelDraft || modelChoices.includes(modelDraft) ? null : <option value={modelDraft}>{modelDraft}</option>}
-            {modelChoices.map((id) => (
-              <option key={id} value={id}>{id}</option>
-            ))}
-          </select>
-        ) : (
-          <Input
-            value={modelDraft}
-            onChange={(event) => setModelDraft(event.target.value)}
-            onBlur={() => void saveModel()}
-            placeholder={selectedEndpoint?.model || "model id"}
-            aria-label="Model id for this session"
-            className="w-32 md:w-56"
-            disabled={!threadDetail || running}
-          />
-        )}
-      </label>
-    </>
-  );
+            <PanelRight />
+            Skills and memory
+          </Button>
+        ) : null}
+      </>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 {embedded && headerPortal ? createPortal(
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-display text-xl leading-none">Trip conversation</p>
-              <div className="mt-1 flex min-w-0 items-center gap-2">
-                <p className="truncate text-xs text-muted-foreground">{travelSubtitle}</p>
-                <ContextMeter usage={threadDetail ? contextUsage : null} />
+          <>
+            <div className="hidden min-w-0 flex-1 flex-wrap items-center gap-2 md:flex">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-display text-xl leading-none">Trip conversation</p>
+                <div className="mt-1 flex min-w-0 items-center gap-2">
+                  <p className="truncate text-xs text-muted-foreground">{travelSubtitle}</p>
+                  <ContextMeter usage={threadDetail ? contextUsage : null} />
+                </div>
               </div>
+              {cleanControls(false)}
+              {endpointControls(false)}
             </div>
-            {cleanControls}
-            {endpointControls}
-          </div>,
+            <div className="flex min-w-0 flex-1 items-center gap-2 md:hidden">
+              <p className="min-w-0 flex-1 truncate font-display text-xl leading-none">Trip conversation</p>
+              <SessionMenu>{(close) => phoneActions(close)}</SessionMenu>
+            </div>
+          </>,
           headerPortal,
         ) : (
-          <header className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 md:px-4">
-            {embedded ? null : <SidebarToggle onOpen={openSidebar} />}
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-display text-xl leading-none">
+          <>
+            <header className="hidden flex-wrap items-center gap-2 border-b border-border px-3 py-2 md:flex md:px-4">
+              {embedded ? null : <SidebarToggle onOpen={openSidebar} />}
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-display text-xl leading-none">
+                  {embedded ? "Trip conversation" : headerTitle}
+                </p>
+                <div className="mt-1 flex min-w-0 items-center gap-2">
+                  <p className="truncate text-xs text-muted-foreground">
+                    {embedded
+                      ? travelSubtitle
+                      : threadDetail
+                        ? "Prompt snapshot frozen for this session"
+                        : "Sessions, skills, and a short memory"}
+                  </p>
+                  {!embedded && activeSummary?.projectName && activeSessionId ? (
+                    <span className="inline-flex min-w-0 items-center gap-1 text-xs text-copper">
+                      <span className="truncate">Working in {activeSummary.projectName}</span>
+                      <button
+                        type="button"
+                        className="shrink-0 text-muted-foreground underline-offset-2 hover:underline"
+                        onClick={() => void assignProject(activeSessionId, null)}
+                      >
+                        Leave
+                      </button>
+                    </span>
+                  ) : null}
+                  <ContextMeter usage={threadDetail ? contextUsage : null} />
+                </div>
+              </div>
+              {cleanControls(false)}
+              {threadDetail && !embedded ? (
+                <div className="flex items-center gap-1">
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label="Export markdown" onClick={() => void download("md", headerTitle)}>
+                    <Download />
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" className="hidden sm:inline-flex" onClick={() => void download("json", headerTitle)}>
+                    JSON
+                  </Button>
+                </div>
+              ) : null}
+              {endpointControls(false)}
+              {!embedded ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Open skills and memory"
+                  onClick={() => writeDeskSheet(true)}
+                  className="xl:hidden"
+                >
+                  <PanelRight />
+                </Button>
+              ) : null}
+            </header>
+            <header className="relative z-20 flex items-center gap-2 border-b border-border px-3 py-2 md:hidden">
+              {embedded ? null : <SidebarToggle onOpen={openSidebar} />}
+              <p className="min-w-0 flex-1 truncate font-display text-xl leading-none">
                 {embedded ? "Trip conversation" : headerTitle}
               </p>
-              <div className="mt-1 flex min-w-0 items-center gap-2">
-                <p className="truncate text-xs text-muted-foreground">
-                  {embedded
-                    ? travelSubtitle
-                    : threadDetail
-                      ? "Prompt snapshot frozen for this session"
-                      : "Sessions, skills, and a short memory"}
-                </p>
-                {!embedded && activeSummary?.projectName && activeSessionId ? (
-                  <span className="inline-flex min-w-0 items-center gap-1 text-xs text-copper">
-                    <span className="truncate">Working in {activeSummary.projectName}</span>
-                    <button
-                      type="button"
-                      className="shrink-0 text-muted-foreground underline-offset-2 hover:underline"
-                      onClick={() => void assignProject(activeSessionId, null)}
-                    >
-                      Leave
-                    </button>
-                  </span>
-                ) : null}
-                <ContextMeter usage={threadDetail ? contextUsage : null} />
-              </div>
-            </div>
-            {cleanControls}
-            {threadDetail && !embedded ? (
-              <div className="flex items-center gap-1">
-                <Button type="button" variant="ghost" size="icon-sm" aria-label="Export markdown" onClick={() => void download("md", headerTitle)}>
-                  <Download />
-                </Button>
-                <Button type="button" variant="ghost" size="sm" className="hidden sm:inline-flex" onClick={() => void download("json", headerTitle)}>
-                  JSON
-                </Button>
-              </div>
-            ) : null}
-            {endpointControls}
-            {!embedded ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Open skills and memory"
-                onClick={() => writeDeskSheet(true)}
-                className="xl:hidden"
-              >
-                <PanelRight />
-              </Button>
-            ) : null}
-          </header>
+              <SessionMenu>{(close) => phoneActions(close)}</SessionMenu>
+            </header>
+          </>
         )}
         {offline ? (
           <p className="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive" role="status">
@@ -915,32 +1154,9 @@ export function ChatScreen({
             error={threadError}
             pendingToolCallId={pendingId}
             endPad={Boolean(pinnedQuestion)}
-            onNearBottom={(near) => {
-              if (!near) {
-                leftBottom.current = true;
-                return;
-              }
-              if (leftBottom.current) setShowJump(false);
-            }}
-            onRetry={() => {
-              if (activeSessionId) void load(activeSessionId);
-            }}
-          onConfirmImage={async (toolCallId) => {
-            if (!activeSessionId) return;
-            const data = await readJson<{ content: string }>(
-              await fetch("/api/images/confirm", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ sessionId: activeSessionId, toolCallId }),
-              }),
-            );
-            const apply = (current: StoredMessage[]) =>
-              current.map((message) =>
-                message.role === "tool" && message.toolCallId === toolCallId ? { ...message, content: data.content } : message,
-              );
-            setMessages(apply);
-            if (activeSessionId) updateFlight(activeSessionId, (current) => ({ ...current, messages: apply(current.messages) }));
-          }}
+            onNearBottom={noteNearBottom}
+            onRetry={retryOpen}
+            onConfirmImage={confirmImage}
           empty={
             activeSessionId ? (
               <EmptySession />
@@ -993,15 +1209,19 @@ export function ChatScreen({
               </Button>
             </div>
           ) : null}
-        <Composer
-          draft={draft}
-          onDraft={setDraft}
+        <ComposerDock
+          seed={embedded ? null : composerSeed}
+          onSeedApplied={() => {
+            if (!embedded && composerSeed) queueComposer(null);
+          }}
+          skillInsert={skillInsert}
+          clearDraft={draftClear}
           attachments={attachments}
           onAttachments={setAttachments}
           onAttachError={setStreamError}
-          onSubmit={() => void send()}
-          onSteer={() => void steer()}
-          onStop={() => flightFor(activeSessionId)?.abort.abort()}
+          onSend={sendFromComposer}
+          onSteerText={steer}
+          onStop={() => void stopTurn()}
           onRetry={() => void retryLast()}
           canRetry={canRetry}
           running={running}
@@ -1024,12 +1244,9 @@ export function ChatScreen({
           open={deskSheet}
           collapsed={deskCollapsed}
           onToggleCollapsed={toggleDesk}
-          onClose={() => writeDeskSheet(false)}
+          onClose={closeDesk}
           systemPrompt={threadDetail?.systemPrompt ?? null}
-          onInsertSkill={(name) => {
-            setDraft((current) => insertSkillToken(current, name));
-            writeDeskSheet(false);
-          }}
+          onInsertSkill={insertSkill}
         />
       ) : null}
       {!embedded && deskSheet ? (
