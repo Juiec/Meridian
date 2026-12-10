@@ -22,7 +22,7 @@ Open [http://127.0.0.1:43123](http://127.0.0.1:43123) locally, or `http://<tails
 
 ## Places
 
-The left edge is a slim rail: **Chats**, **Image Studio**, **Travel Planner**, **Desk**, and **Settings**. On a phone those same places sit in a bottom bar, so the chat list is not a second column beside the conversation.
+The left edge is a slim rail: **Chats**, **Image Studio**, **Travel Planner**, **Desk**, and **Settings**. Rest the pointer on the rail and it widens to show those names beside the icons. On a phone those same places sit in a bottom bar, so the chat list is not a second column beside the conversation.
 
 **Chats** is the conversation. The Chats button also folds and unfolds the chat list. **Desk** opens the skills, tools, and memory panel already on the right. It is not a separate page. **Image Studio**, **Travel Planner**, and **Settings** cover the chat. The conversation stays mounted underneath, so the draft, the scroll position, and the keyboard focus are still there when you come back to Chats.
 

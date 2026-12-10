@@ -1,3 +1,11 @@
+/** Pointer rest before the desktop rail widens and shows place names. */
+export const RAIL_LABEL_DELAY_MS = 600;
+
+export function railShowsLabels(input: { pointerInside: boolean; dwellMs: number; focused?: boolean }): boolean {
+  if (input.focused) return true;
+  return input.pointerInside && input.dwellMs >= RAIL_LABEL_DELAY_MS;
+}
+
 export const PLACE_IDS = ["chats", "images", "travel", "desk", "settings"] as const;
 
 export type PlaceId = (typeof PLACE_IDS)[number];

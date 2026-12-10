@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  RAIL_LABEL_DELAY_MS,
   chatsRailAction,
   coversChat,
   deskPanelVisible,
   deskRailAction,
   placeFromPathname,
+  railShowsLabels,
 } from "@/lib/places";
 
 describe("places rail", () => {
@@ -72,6 +74,13 @@ describe("places rail", () => {
       collapsed: false,
       sheetOpen: false,
     });
+  });
+
+  it("waits before showing rail names, and shows them at once for keyboard focus", () => {
+    expect(railShowsLabels({ pointerInside: true, dwellMs: RAIL_LABEL_DELAY_MS - 1 })).toBe(false);
+    expect(railShowsLabels({ pointerInside: true, dwellMs: RAIL_LABEL_DELAY_MS })).toBe(true);
+    expect(railShowsLabels({ pointerInside: false, dwellMs: RAIL_LABEL_DELAY_MS + 200 })).toBe(false);
+    expect(railShowsLabels({ pointerInside: false, dwellMs: 0, focused: true })).toBe(true);
   });
 
   it("treats the desk as visible only while chats is uncovered", () => {
