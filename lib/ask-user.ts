@@ -141,6 +141,15 @@ export function askAnswerPayload(options: AskOption[], answerText: string): {
   };
 }
 
+/** A real plan question, including one the user already answered. Invalid calls are ordinary tool steps. */
+export function isAskUserQuestion(part: { name: string; arguments: string; result?: string }): boolean {
+  if (part.name !== ASK_USER_NAME) return false;
+  const parsed = parseAskUser(part.arguments);
+  if (!parsed.ok) return false;
+  if (part.result && !readAskAnswer(part.result)) return false;
+  return true;
+}
+
 export function readAskAnswer(result?: string | null): { answer: string; option: string | null } | null {
   if (!result) return null;
   try {

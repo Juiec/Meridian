@@ -4,18 +4,14 @@ import { Check, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { parseAskUser, readAskAnswer } from "@/lib/ask-user";
+import { isAskUserQuestion, parseAskUser, readAskAnswer } from "@/lib/ask-user";
 import type { ToolPart } from "@/lib/group-messages";
 import { cn } from "cn";
 
 const ADVANCE_MS = 480;
 
 export function isQuestionPart(part: ToolPart): boolean {
-  if (part.name !== "ask_user") return false;
-  const parsed = parseAskUser(part.arguments);
-  if (!parsed.ok) return false;
-  if (part.result && !readAskAnswer(part.result)) return false;
-  return true;
+  return isAskUserQuestion(part);
 }
 
 export function QuestionCard({

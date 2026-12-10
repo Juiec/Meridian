@@ -12,6 +12,10 @@ export type ToolPart = {
   awaitingUser?: boolean;
   ok?: boolean;
   status?: string;
+  /** When the model issued this call. */
+  startedAt?: number;
+  /** When the tool result was stored. */
+  finishedAt?: number;
 };
 
 export type TranscriptItem =
@@ -65,7 +69,7 @@ export function groupMessages(messages: StoredMessage[]): TranscriptItem[] {
       if (message.reasoning) current.reasoning = `${current.reasoning}${message.reasoning}`;
       if (message.content.trim()) current.parts.push({ kind: "text", text: message.content });
       for (const call of message.toolCalls ?? []) {
-        current.parts.push(toolPart(call));
+        current.parts.push(toolPart(call, message.createdAt));
       }
       continue;
     }
@@ -75,6 +79,7 @@ export function groupMessages(messages: StoredMessage[]): TranscriptItem[] {
       part.pending = false;
       part.awaitingUser = false;
       part.ok = toolOk(message.content);
+      part.finishedAt = message.createdAt;
     } else {
       current.parts.push({
         kind: "tool",
@@ -84,6 +89,8 @@ export function groupMessages(messages: StoredMessage[]): TranscriptItem[] {
         result: message.content,
         pending: false,
         ok: toolOk(message.content),
+        startedAt: message.createdAt,
+        finishedAt: message.createdAt,
       });
     }
   }
@@ -91,7 +98,7 @@ export function groupMessages(messages: StoredMessage[]): TranscriptItem[] {
   return items;
 }
 
-function toolPart(call: ToolCallRecord): ToolPart {
+function toolPart(call: ToolCallRecord, startedAt: number): ToolPart {
   const awaitingUser = call.name === ASK_USER_NAME;
   return {
     kind: "tool",
@@ -100,6 +107,7 @@ function toolPart(call: ToolCallRecord): ToolPart {
     arguments: call.arguments,
     pending: !awaitingUser,
     awaitingUser,
+    startedAt,
   };
 }
 

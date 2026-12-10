@@ -80,7 +80,7 @@ The same values can come from the environment until you save. A saved profile wi
 
 ## Chat
 
-- Streaming tokens, a thinking disclosure when the model emits reasoning, and a tool card for every call. Markdown replies have copyable fenced code blocks; generated images and image attachments render inline.
+- Streaming tokens, a thinking disclosure when the model emits reasoning, and a tool card for every call. A turn with two or more finished tool steps folds those cards into one line, such as “Worked for 12s · 4 steps”. Expand it to see each card and its result. A step that is still running, a question, or an image waiting on Generate stays on its own card. While the turn is still going, finished steps fold the same way once two of them are done. Markdown replies have copyable fenced code blocks; generated images and image attachments render inline.
 - The loop keeps going until the model returns text with no tool calls, or after 8 passes. The last pass is forced to answer without tools. A steer can add up to 2 more passes.
 - `delegate` sends one task to a subagent. The subagent starts from a short context summary, does the lookups, and returns only the result. Its tool trace stays out of this chat. A turn can start up to 3 subagents. Ask and Plan modes cannot delegate.
 - While a turn is running, the composer stays open. **Steer** sends a correction into the current turn. Meridian interrupts the model call in progress, keeps any partial answer, and follows the new instruction on the next pass. A running subagent sees the same steer. **Stop** still ends the turn.
@@ -192,7 +192,7 @@ A save that would pass the limit returns an error and leaves the file unchanged.
 
 ## Tools
 
-Skills and tools are different. A skill is a prompt playbook: the model sees a short index, then loads the procedure with `skill_view` or `/name`. A tool is a function the model can call. Built-in tools are `memory`, `skill_view`, `list_skills`, `skill_write`, `delegate`, `fetch_url`, `current_time`, `image_generate`, the `workspace_*` tools above, and the `travel_*` lookups below. MCP tools and custom HTTP tools join that same list. Their calls show up in the same tool cards in the transcript. The settings catalog lists every name the next turn can call.
+Skills and tools are different. A skill is a prompt playbook: the model sees a short index, then loads the procedure with `skill_view` or `/name`. A tool is a function the model can call. Built-in tools are `memory`, `skill_view`, `list_skills`, `skill_write`, `delegate`, `fetch_url`, `current_time`, `image_generate`, the `workspace_*` tools above, and the `travel_*` lookups below. MCP tools and custom HTTP tools join that same list. Their calls show up in the transcript, folded into one work log when a turn finishes several of them. The settings catalog lists every name the next turn can call.
 
 The browser never talks to an MCP server or a webhook. Settings and the desk ask this Next.js server, and the server connects.
 
