@@ -58,7 +58,7 @@ async function waitDead(pid) {
 describe("desktop server launch", () => {
   it("binds the desktop server to the Tailscale address and leaves npm run dev on every interface", () => {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-    const host = "100.126.121.97";
+    const host = "100.64.0.1";
     const dev = serverLaunchSpec({ repoRoot: "/repo", mode: "dev", nodeBin: "/usr/bin/node", host });
     const start = serverLaunchSpec({ repoRoot: "/repo", mode: "start", nodeBin: "/usr/bin/node", host });
     expect(dev.args.slice(1)).toEqual(["dev", "--hostname", host, "--port", "43123"]);
@@ -184,57 +184,57 @@ describe("desktop port policy", () => {
 
 describe("tailscale address", () => {
   it("accepts this machine's Tailscale range and refuses other addresses", () => {
-    expect(isTailscaleIpv4("100.126.121.97")).toBe(true);
     expect(isTailscaleIpv4("100.64.0.1")).toBe(true);
+    expect(isTailscaleIpv4("100.100.100.100")).toBe(true);
     expect(isTailscaleIpv4("100.127.255.255")).toBe(true);
-    expect(isTailscaleIpv4(" 100.126.121.97 ")).toBe(true);
+    expect(isTailscaleIpv4(" 100.64.0.1 ")).toBe(true);
     expect(isTailscaleIpv4("100.63.255.255")).toBe(false);
     expect(isTailscaleIpv4("100.128.0.1")).toBe(false);
     expect(isTailscaleIpv4("127.0.0.1")).toBe(false);
     expect(isTailscaleIpv4("10.0.0.1")).toBe(false);
-    expect(isTailscaleIpv4("100.126.121.97:43123")).toBe(false);
-    expect(parseTailscaleIp("100.126.121.97\nfd7a:115c:a1e0::1\n")).toBe("100.126.121.97");
+    expect(isTailscaleIpv4("100.64.0.1:43123")).toBe(false);
+    expect(parseTailscaleIp("100.64.0.1\nfd7a:115c:a1e0::1\n")).toBe("100.64.0.1");
     expect(
       tailscaleIpFromInterfaces({
         lo: [{ family: "IPv4", address: "127.0.0.1" }],
-        tailscale0: [{ family: "IPv4", address: "100.126.121.97" }],
+        tailscale0: [{ family: "IPv4", address: "100.64.0.1" }],
       }),
-    ).toBe("100.126.121.97");
+    ).toBe("100.64.0.1");
   });
 
   it("prefers an explicit address, then the CLI, then the interface", async () => {
     await expect(
       resolveTailscaleIpv4({
-        env: { MERIDIAN_TAILSCALE_IP: "100.126.121.97" },
+        env: { MERIDIAN_TAILSCALE_IP: "100.64.0.1" },
         interfaces: {},
         run: async () => {
           throw new Error("cli should not run");
         },
       }),
-    ).resolves.toBe("100.126.121.97");
+    ).resolves.toBe("100.64.0.1");
     await expect(
       resolveTailscaleIpv4({
         env: {},
         interfaces: { tailscale0: [{ family: "IPv4", address: "100.64.0.8" }] },
-        run: async () => "100.126.121.97\n",
+        run: async () => "100.64.0.1\n",
       }),
-    ).resolves.toBe("100.126.121.97");
+    ).resolves.toBe("100.64.0.1");
     await expect(
       resolveTailscaleIpv4({
         env: {},
-        interfaces: { tailscale0: [{ family: 4, address: "100.126.121.97" }] },
+        interfaces: { tailscale0: [{ family: 4, address: "100.64.0.1" }] },
         run: async () => {
           throw new Error("ENOENT");
         },
       }),
-    ).resolves.toBe("100.126.121.97");
+    ).resolves.toBe("100.64.0.1");
     await expect(
       resolveTailscaleIpv4({
         env: { MERIDIAN_TAILSCALE_IP: "127.0.0.1" },
         interfaces: {},
         run: async () => "",
       }),
-    ).rejects.toThrow(/100\.126\.121\.97/);
+    ).rejects.toThrow(/100\.64\.0\.1/);
     await expect(
       resolveTailscaleIpv4({
         env: {},
@@ -249,9 +249,9 @@ describe("tailscale address", () => {
 
 describe("desktop navigation", () => {
   it("keeps the window on this machine's Tailscale address and sends other web links out", () => {
-    const host = "100.126.121.97";
-    expect(navigationDecision("http://100.126.121.97:43123/", { host })).toBe("allow");
-    expect(navigationDecision("http://100.126.121.97:43123/travel", { host })).toBe("allow");
+    const host = "100.64.0.1";
+    expect(navigationDecision("http://100.64.0.1:43123/", { host })).toBe("allow");
+    expect(navigationDecision("http://100.64.0.1:43123/travel", { host })).toBe("allow");
     expect(navigationDecision("http://127.0.0.1:43123/", { host })).toBe("allow");
     expect(navigationDecision("http://localhost:43123/settings", { host })).toBe("allow");
     expect(navigationDecision("data:text/html,hi", { host })).toBe("allow");

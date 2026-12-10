@@ -93,7 +93,7 @@ export async function resolveTailscaleIpv4({
   if (explicit) {
     if (!isTailscaleIpv4(explicit)) {
       throw new Error(
-        `MERIDIAN_TAILSCALE_IP must be this machine's Tailscale IPv4, such as 100.126.121.97. Got ${explicit}.`,
+        `MERIDIAN_TAILSCALE_IP must be this machine's Tailscale IPv4, such as 100.64.0.1. Got ${explicit}.`,
       );
     }
     return explicit;
@@ -113,7 +113,7 @@ export async function resolveTailscaleIpv4({
 
 export function serverLaunchSpec({ repoRoot, mode, nodeBin, host }) {
   if (!isTailscaleIpv4(host)) {
-    throw new Error(`The desktop server needs a Tailscale IPv4 to bind, such as 100.126.121.97. Got ${host || "nothing"}.`);
+    throw new Error(`The desktop server needs a Tailscale IPv4 to bind, such as 100.64.0.1. Got ${host || "nothing"}.`);
   }
   return {
     command: nodeBin,
@@ -350,7 +350,7 @@ export async function prepareServer({
 } = {}) {
   if (!repoRoot) throw new Error("repoRoot is required.");
   if (!isTailscaleIpv4(host)) {
-    throw new Error(`The desktop server needs a Tailscale IPv4 to bind, such as 100.126.121.97. Got ${host || "nothing"}.`);
+    throw new Error(`The desktop server needs a Tailscale IPv4 to bind, such as 100.64.0.1. Got ${host || "nothing"}.`);
   }
   const url = appUrl(host);
   const plan = await planLaunch({ url, fetchImpl, connectImpl });

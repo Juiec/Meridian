@@ -28,11 +28,11 @@ Open [http://127.0.0.1:43123](http://127.0.0.1:43123) locally, or `http://<tails
 
 `npm run desktop` opens Meridian in a native window. `npm run electron` is the same command. The first run installs Electron into `desktop/` (it is not part of the Next.js install, and the Docker image does not download it). Electron 45 needs Node.js 22.12 or newer.
 
-The shell finds this machine’s Tailscale IPv4 and starts Next.js on that address at port 43123. The address is whatever `tailscale ip -4` prints, or the `100.x` address on the Tailscale interface, for example `100.126.121.97`. The window loads that URL, such as `http://100.126.121.97:43123`. Another device on your tailnet opens the same URL. Closing the window, or Ctrl+C in the terminal, quits the app and stops the server this shell started.
+The shell finds this machine’s Tailscale IPv4 and starts Next.js on that address at port 43123. The address is whatever `tailscale ip -4` prints, or the `100.x` address on the Tailscale interface, for example `100.64.0.1`. The window loads that URL, such as `http://100.64.0.1:43123`. Another device on your tailnet opens the same URL. Closing the window, or Ctrl+C in the terminal, quits the app and stops the server this shell started.
 
 `npm run dev` is unchanged. It still listens on `0.0.0.0:43123`, so a browser on this machine can use [http://127.0.0.1:43123](http://127.0.0.1:43123). The desktop app does not bind every interface, and it adds no login. Do not forward port 43123 on your router.
 
-Set `MERIDIAN_TAILSCALE_IP` only when you need to pick the address yourself. It has to be a Tailscale IPv4, such as `100.126.121.97`. If Tailscale is not connected, the desktop app stops and says so. It does not fall back to localhost.
+Set `MERIDIAN_TAILSCALE_IP` only when you need to pick the address yourself. It has to be a Tailscale IPv4, such as `100.64.0.1`. If Tailscale is not connected, the desktop app stops and says so. It does not fall back to localhost.
 
 If Meridian is already listening on that Tailscale address, the window uses that server and leaves it running when you quit. If some other program has the address, the app stops and says so. It does not kill that program.
 
