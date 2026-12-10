@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
 import { AssistantText } from "@/components/markdown-text";
@@ -71,10 +71,16 @@ export const Transcript = forwardRef<TranscriptHandle, {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const folded = foldedThroughSeq ?? null;
-  const earlier = folded === null ? [] : messages.filter((message) => message.seq <= folded);
-  const shown = folded === null ? messages : messages.filter((message) => message.seq > folded);
-  const items = groupMessages(shown);
-  const earlierItems = groupMessages(earlier);
+  const earlier = useMemo(
+    () => (folded === null ? [] : messages.filter((message) => message.seq <= folded)),
+    [messages, folded],
+  );
+  const shown = useMemo(
+    () => (folded === null ? messages : messages.filter((message) => message.seq > folded)),
+    [messages, folded],
+  );
+  const items = useMemo(() => groupMessages(shown), [shown]);
+  const earlierItems = useMemo(() => groupMessages(earlier), [earlier]);
   const liveParts = live ? visibleLiveParts(live.parts) : [];
   const liveIsOnlyQuestion = Boolean(
     live && liveParts.length === 0 && live.parts.some((part) => part.kind === "tool" && isQuestionPart(part) && !part.result),
@@ -220,7 +226,7 @@ function CompactionNote({
   );
 }
 
-function TranscriptEntry({
+const TranscriptEntry = memo(function TranscriptEntry({
   item,
   onConfirmImage,
   pendingToolCallId,
@@ -276,7 +282,7 @@ function TranscriptEntry({
       <TurnParts parts={parts} onConfirmImage={onConfirmImage} />
     </article>
   );
-}
+});
 
 function thinkingSteps(text: string): string[] {
   const paragraphs = text
