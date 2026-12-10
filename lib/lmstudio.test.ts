@@ -52,6 +52,24 @@ describe("LM Studio client", () => {
     expect(body.reasoning_budget_tokens).toBeUndefined();
   });
 
+  it("emits one reasoning string when both fields carry the same thought", () => {
+    const events = parseSseEvent(
+      `data: ${JSON.stringify({
+        choices: [{ delta: { reasoning: "Check the clock.", reasoning_content: "Check the clock." } }],
+      })}`,
+    );
+    expect(events).toEqual([{ type: "reasoning", text: "Check the clock." }]);
+  });
+
+  it("keeps the longer reasoning field when one extends the other", () => {
+    const events = parseSseEvent(
+      `data: ${JSON.stringify({
+        choices: [{ delta: { reasoning: "Check the clock before answering.", reasoning_content: "Check the clock" } }],
+      })}`,
+    );
+    expect(events).toEqual([{ type: "reasoning", text: "Check the clock before answering." }]);
+  });
+
   it("parses streamed text and tool-call deltas", () => {
     const events = parseSseEvent(
       `data: ${JSON.stringify({

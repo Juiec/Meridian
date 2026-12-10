@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { runTurn } from "@/lib/agent";
 import type { CompletionDelta, CompletionRequest } from "@/lib/lmstudio";
+import { CONTINUE_FROM_TOOLS, REPEATED_STEP, TOOL_PASS_REASONING_TOKENS } from "@/lib/reasoning";
+import { saveEndpointProfiles } from "@/lib/settings";
 import { createSkill } from "@/lib/skill-store";
 import { createSession, createTripPlan, deleteSession, getSession, insertMessage, listMessages, listSessions, sessionMarkdown, updateSession } from "@/lib/sessions";
 import { readTripArea } from "@/lib/travel-store";
@@ -271,7 +273,7 @@ describe("agent loop", () => {
             index: 0,
             id: `call_${calls}`,
             name: "current_time",
-            arguments: "{}",
+            arguments: JSON.stringify({ tick: calls }),
           },
           { type: "finish", reason: "tool_calls" },
         ];
@@ -815,5 +817,119 @@ describe("agent loop", () => {
     expect(results[1]?.toolCallId).toBe("call_later");
     expect(results[1]?.content).toContain("Skipped because a clarifying question is waiting.");
     expect(listMessages(session.id).some((message) => message.toolCallId === "call_ask")).toBe(false);
+  });
+
+  it("keeps Qwen thinking on the open tool turn and caps it while tools are offered", async () => {
+    saveEndpointProfiles(
+      [
+        {
+          id: "default",
+          name: "Qwen4",
+          baseUrl: "http://127.0.0.1:9/v1",
+          model: "test-model",
+          reasoningTokens: 262_144,
+        },
+      ],
+      "default",
+    );
+    const session = createSession();
+    const seen: CompletionRequest[] = [];
+    await runTurn({
+      sessionId: session.id,
+      content: "What time is it?",
+      emit: () => undefined,
+      complete: scripted((request, call) => {
+        seen.push(request);
+        if (call === 1) {
+          return [
+            { type: "reasoning", text: "I should check the clock" },
+            { type: "reasoning", text: "I should check the clock before answering." },
+            {
+              type: "text",
+              text: "<think>\nRead the clock.\n</think>\nChecking.\n\n<tool_call>\n<function=current_time>\n</function>\n</tool_call>",
+            },
+            { type: "finish", reason: "stop" },
+          ];
+        }
+        return [{ type: "text", text: "It is time." }, { type: "finish", reason: "stop" }];
+      }),
+    });
+
+    const first = listMessages(session.id).find((message) => message.role === "assistant");
+    expect(first?.content).toBe("Checking.");
+    expect(first?.content).not.toContain("<think>");
+    expect(first?.reasoning).toContain("I should check the clock before answering.");
+    expect(first?.reasoning).toContain("Read the clock.");
+    expect(first?.reasoning).not.toContain("I should check the clockI should");
+    expect(seen[0]?.reasoningTokens).toBe(TOOL_PASS_REASONING_TOKENS);
+    expect(String(seen[0]?.messages[0]?.content)).not.toContain(CONTINUE_FROM_TOOLS);
+    const replay = seen[1]?.messages.find((message) => message.role === "assistant");
+    expect(replay?.reasoning_content).toContain("Read the clock.");
+    expect(replay?.content).toBe("Checking.");
+    expect(String(seen[1]?.messages[0]?.content)).toContain(CONTINUE_FROM_TOOLS);
+    expect(seen[1]?.reasoningTokens).toBe(TOOL_PASS_REASONING_TOKENS);
+
+    const again: CompletionRequest[] = [];
+    await runTurn({
+      sessionId: session.id,
+      content: "Thanks.",
+      emit: () => undefined,
+      complete: scripted((request) => {
+        again.push(request);
+        return [{ type: "text", text: "Anytime." }, { type: "finish", reason: "stop" }];
+      }),
+    });
+    expect(again[0]?.messages.some((message) => message.reasoning_content)).toBe(false);
+  });
+
+  it("answers instead of repeating the same tool call", async () => {
+    const session = createSession();
+    let calls = 0;
+    await runTurn({
+      sessionId: session.id,
+      content: "What time is it?",
+      emit: () => undefined,
+      complete: scripted((request) => {
+        calls += 1;
+        if (!request.tools) {
+          expect(request.messages.at(-1)?.content).toBe(REPEATED_STEP);
+          return [{ type: "text", text: "The clock was checked once." }, { type: "finish", reason: "stop" }];
+        }
+        return [
+          { type: "reasoning", text: "Check the clock again and report it." },
+          { type: "tool_delta", index: 0, id: `call_${calls}`, name: "current_time", arguments: "{}" },
+          { type: "finish", reason: "tool_calls" },
+        ];
+      }),
+    });
+    expect(calls).toBe(3);
+    const tools = listMessages(session.id).filter((message) => message.role === "tool");
+    expect(tools).toHaveLength(1);
+    expect(listMessages(session.id).some((message) => message.content.includes("The clock was checked once."))).toBe(true);
+  });
+
+  it("stops a thinking loop and asks for the answer", async () => {
+    const session = createSession();
+    const span = "x".repeat(360);
+    let calls = 0;
+    await runTurn({
+      sessionId: session.id,
+      content: "What time is it?",
+      emit: () => undefined,
+      complete: scripted((request) => {
+        calls += 1;
+        if (!request.tools) {
+          return [{ type: "text", text: "It is noon." }, { type: "finish", reason: "stop" }];
+        }
+        return [
+          { type: "reasoning", text: span.repeat(8) },
+          { type: "tool_delta", index: 0, id: "call_loop", name: "current_time", arguments: "{}" },
+          { type: "finish", reason: "tool_calls" },
+        ];
+      }),
+    });
+    expect(calls).toBe(2);
+    expect(listMessages(session.id).some((message) => message.role === "tool")).toBe(false);
+    expect(listMessages(session.id).some((message) => message.content.includes("It is noon."))).toBe(true);
   });
 });

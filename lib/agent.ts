@@ -29,6 +29,18 @@ import {
 import { prepareAgentTools, executeAgentTool } from "@/lib/agent-tools";
 import { cleanTripArea, readTripArea, saveTripArea } from "@/lib/travel-store";
 import { runSubagent } from "@/lib/subagent";
+import {
+  REPEATED_STEP,
+  absorbStreamedThinking,
+  assistantApiMessage,
+  createThoughtSplitter,
+  passReasoningTokens,
+  reasoningInOpenRound,
+  reasoningIsLooping,
+  repeatedStep,
+  takeReasoning,
+  withPassInstructions,
+} from "@/lib/reasoning";
 import { resolveTurnCalls } from "@/lib/text-tool-calls";
 import { projectSkillRoots, TOOLS } from "@/lib/tools";
 import type { ToolRoute } from "@/lib/tool-registry";
@@ -86,7 +98,9 @@ export function buildApiMessages(sessionId: string): ApiMessage[] {
       content: "I'll treat that summary as prior context and continue from the recent messages.",
     });
   }
-  for (const message of visibleMessages(session)) {
+  const history = visibleMessages(session);
+  for (let index = 0; index < history.length; index += 1) {
+    const message = history[index];
     if (message.role === "user") {
       const text = modelVisibleUserText(expandUserContent(message.content, session.projectId), message.attachments);
       const images = message.attachments.filter((item) => item.kind === "image" && item.dataUrl);
@@ -106,18 +120,8 @@ export function buildApiMessages(sessionId: string): ApiMessage[] {
     } else if (message.role === "note") {
       api.push({ role: "user", content: message.content });
     } else if (message.role === "assistant") {
-      const calls = message.toolCalls ?? [];
-      api.push({
-        role: "assistant",
-        content: calls.length > 0 ? message.content || null : message.content,
-        tool_calls: calls.length
-          ? calls.map((call) => ({
-              id: call.id,
-              type: "function" as const,
-              function: { name: call.name, arguments: call.arguments || "{}" },
-            }))
-          : undefined,
-      });
+      const apiMessage = assistantApiMessage(message, reasoningInOpenRound(history, index));
+      if (apiMessage) api.push(apiMessage);
     } else if (message.role === "tool") {
       api.push({
         role: "tool",
@@ -474,6 +478,7 @@ export async function runTurn(input: {
   };
   let delegates = 0;
   let budget = MAX_PASSES;
+  let forceAnswer = false;
   const grantSteerPass = (pass: number) => {
     if (pass >= budget) budget = Math.min(pass + 1, MAX_PASSES + STEER_EXTRA_PASSES);
   };
@@ -489,8 +494,11 @@ export async function runTurn(input: {
       input.emit({ type: "done", iterations: pass - 1, aborted: true });
       return;
     }
-    if (deliverSteers(input)) grantSteerPass(pass);
-    let forceText = pass >= budget;
+    if (deliverSteers(input)) {
+      grantSteerPass(pass);
+      forceAnswer = false;
+    }
+    let forceText = pass >= budget || forceAnswer;
     input.emit({
       type: "iteration",
       n: pass,
@@ -527,18 +535,27 @@ export async function runTurn(input: {
       }
     }
 
-    if (deliverSteers(input)) grantSteerPass(pass);
-    forceText = pass >= budget;
+    if (deliverSteers(input)) {
+      grantSteerPass(pass);
+      forceAnswer = false;
+    }
+    forceText = pass >= budget || forceAnswer;
     const current = getSession(input.sessionId);
     if (!current) throw new Error("Session not found.");
     const messages: ApiMessage[] = [
-      { role: "system", content: `${current.systemPrompt}\n\n${turnInstructions(current)}` },
+      {
+        role: "system",
+        content: withPassInstructions(`${current.systemPrompt}\n\n${turnInstructions(current)}`, pass, forceText),
+      },
       ...buildApiMessages(input.sessionId),
     ];
     if (forceText) {
       messages.push({
         role: "user",
-        content: "Tool iteration limit reached. Answer now from the results you have. Do not call tools.",
+        content:
+          pass >= budget
+            ? "Tool iteration limit reached. Answer now from the results you have. Do not call tools."
+            : REPEATED_STEP,
       });
     }
 
@@ -557,9 +574,24 @@ export async function runTurn(input: {
 
     let text = "";
     let reasoning = "";
+    let looped = false;
+    const thoughts = createThoughtSplitter();
     const acc: Acc[] = [];
     let saved = false;
+    const capturePending = () => {
+      const flushed = thoughts.flush();
+      if (flushed.prose) {
+        text += flushed.prose;
+        input.emit({ type: "delta", text: flushed.prose });
+      }
+      if (flushed.thinking) {
+        const absorbed = absorbStreamedThinking(reasoning, flushed.thinking);
+        reasoning = absorbed.buffer;
+        if (absorbed.addition) input.emit({ type: "reasoning", text: absorbed.addition });
+      }
+    };
     const savePartial = (announce: boolean) => {
+      capturePending();
       if (saved || (!text.trim() && !reasoning.trim())) return;
       const message = insertMessage({
         sessionId: input.sessionId,
@@ -577,18 +609,31 @@ export async function runTurn(input: {
         messages,
         tools: forceText ? undefined : definitions,
         temperature: forceText ? 0.3 : 0.4,
+        reasoningTokens: passReasoningTokens(settings.reasoningTokens, !forceText),
         signal: input.completionSignal?.() ?? input.signal,
       })) {
         if (input.signal?.aborted) break;
         if (delta.type === "text") {
-          text += delta.text;
-          input.emit({ type: "delta", text: delta.text });
+          const split = thoughts.push(delta.text);
+          if (split.prose) {
+            text += split.prose;
+            input.emit({ type: "delta", text: split.prose });
+          }
+          if (split.thinking) {
+            const absorbed = absorbStreamedThinking(reasoning, split.thinking);
+            reasoning = absorbed.buffer;
+            if (absorbed.addition) input.emit({ type: "reasoning", text: absorbed.addition });
+            if (reasoningIsLooping(reasoning)) looped = true;
+          }
         } else if (delta.type === "reasoning") {
-          reasoning += delta.text;
-          input.emit({ type: "reasoning", text: delta.text });
-        } else if (delta.type === "tool_delta" && !forceText) {
+          const taken = takeReasoning(reasoning, delta.text);
+          reasoning = taken.buffer;
+          if (taken.addition) input.emit({ type: "reasoning", text: taken.addition });
+          if (taken.looping) looped = true;
+        } else if (delta.type === "tool_delta" && !forceText && !looped) {
           accumulate(acc, delta);
         }
+        if (looped) break;
       }
     } catch (err) {
       if (isAbortError(err) || input.signal?.aborted) {
@@ -598,6 +643,7 @@ export async function runTurn(input: {
             savePartial(true);
             deliverSteerTexts(input.sessionId, input.emit, texts);
             grantSteerPass(pass);
+            forceAnswer = false;
             continue;
           }
         }
@@ -626,9 +672,36 @@ export async function runTurn(input: {
       return;
     }
 
-    const resolved = resolveTurnCalls(text, forceText ? [] : finishedCalls(acc, pass), pass, !forceText);
+    capturePending();
+    const resolved = resolveTurnCalls(text, looped || forceText ? [] : finishedCalls(acc, pass), pass, !forceText && !looped);
     text = resolved.prose;
     const toolCalls = resolved.calls;
+    if (toolCalls.length > 0 && repeatedStep(listMessages(input.sessionId), reasoning, toolCalls)) {
+      if (text.trim() || reasoning.trim()) {
+        insertMessage({
+          sessionId: input.sessionId,
+          role: "assistant",
+          content: text,
+          reasoning: reasoning || null,
+        });
+        saved = true;
+      }
+      forceAnswer = true;
+      continue;
+    }
+    if (looped && !text.trim() && !forceText) {
+      if (reasoning.trim()) {
+        insertMessage({
+          sessionId: input.sessionId,
+          role: "assistant",
+          content: "",
+          reasoning,
+        });
+        saved = true;
+      }
+      forceAnswer = true;
+      continue;
+    }
     if (text.trim() || reasoning.trim() || toolCalls.length > 0) {
       insertMessage({
         sessionId: input.sessionId,
@@ -643,6 +716,7 @@ export async function runTurn(input: {
     if (toolCalls.length === 0) {
       if (deliverSteers(input)) {
         grantSteerPass(pass);
+        forceAnswer = false;
         continue;
       }
       if (forceText && !text.trim()) {
@@ -684,6 +758,7 @@ export async function runTurn(input: {
       if (deliverSteers(input)) {
         skipSteeredTools({ sessionId: input.sessionId, emit: input.emit, toolCalls, from: index });
         grantSteerPass(pass);
+        forceAnswer = false;
         steered = true;
         break;
       }
