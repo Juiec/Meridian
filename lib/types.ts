@@ -101,10 +101,13 @@ export type PublicEndpoint = {
   answerTokens: number | null;
 };
 
+export type SkillOrigin = "project" | "legacy" | "global";
+
 export type SkillInfo = {
   name: string;
   description: string;
   path: string;
+  origin: SkillOrigin;
   disableModelInvocation: boolean;
   files: string[];
 };

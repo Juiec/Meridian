@@ -4,8 +4,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import { globalSkillDirs, legacySkillsDir, skillsDir } from "@/lib/paths";
+import type { SkillOrigin } from "@/lib/types";
 
-export type SkillOrigin = "project" | "legacy" | "global";
+export type { SkillOrigin };
 
 export type SkillMeta = {
   name: string;

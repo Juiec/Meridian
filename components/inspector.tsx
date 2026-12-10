@@ -1,14 +1,14 @@
 "use client";
 
-import { ChevronRight, PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import { PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import Link from "next/link";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { useAppState } from "@/components/app-state";
 import { readJson } from "@/components/client-api";
 import { DocEditor } from "@/components/doc-editor";
-import { SkillEditor } from "@/components/skill-editor";
+import { SkillsDesk } from "@/components/skills-desk";
 import { ToolsDeskSummary } from "@/components/tools-panel";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,23 +30,7 @@ export function Inspector({
   systemPrompt: string | null;
   onInsertSkill: (name: string) => void;
 }) {
-  const { skills, skippedSkills, memory, refreshMemory, refreshSkills } = useAppState();
-  const [editing, setEditing] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const skillListRef = useRef<HTMLUListElement>(null);
-
-  useEffect(() => {
-    if (!expanded) return;
-    const list = skillListRef.current;
-    const item = document.getElementById(`skill-row-${expanded}`);
-    if (!list || !item) return;
-    const listRect = list.getBoundingClientRect();
-    const itemRect = item.getBoundingClientRect();
-    if (itemRect.top < listRect.top) list.scrollTop -= listRect.top - itemRect.top;
-    else if (itemRect.bottom > listRect.bottom) list.scrollTop += itemRect.bottom - listRect.bottom;
-  }, [expanded, skills]);
-
+  const { memory, refreshMemory } = useAppState();
   const rail = collapsed && !open;
 
   return (
@@ -93,92 +77,7 @@ export function Inspector({
         </div>
       </div>
       <div className="scroll-hidden min-h-0 flex-1 space-y-8 overflow-y-auto px-5 py-5">
-        <section>
-          <h3 className="text-base font-medium tracking-tight">Skills</h3>
-          <p className="mt-2 text-sm leading-6">
-            The prompt carries this index. The model loads a body with skill_view, or you can force one with /name. Saving a skill refreshes the index in existing chats on their next message.
-          </p>
-          <Button type="button" variant="outline" className="mt-3 h-11 w-full" onClick={() => setCreating(true)}>
-            New skill
-          </Button>
-          <ul
-            ref={skillListRef}
-            className="mt-3 max-h-[min(22rem,50dvh)] space-y-2 overflow-y-auto overscroll-contain"
-            aria-label="Skills"
-          >
-            {skills.length === 0 ? (
-              <li className="px-1 text-sm text-muted-foreground">No skills yet.</li>
-            ) : null}
-            {skills.map((skill) => {
-              const open = expanded === skill.name;
-              const panelId = `skill-panel-${skill.name}`;
-              const summary = skill.description.replace(/\s+/g, " ").trim();
-              return (
-                <li key={skill.name} id={`skill-row-${skill.name}`} className="overflow-hidden rounded-xl border border-border">
-                  <button
-                    type="button"
-                    className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left"
-                    aria-expanded={open}
-                    aria-controls={panelId}
-                    onClick={() => setExpanded(open ? null : skill.name)}
-                  >
-                    <ChevronRight
-                      className={cn(
-                        "size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none",
-                        open && "rotate-90",
-                      )}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-mono text-sm text-copper">{skill.name}</span>
-                      {summary ? (
-                        <span className="block truncate text-xs text-muted-foreground">{summary}</span>
-                      ) : null}
-                    </span>
-                  </button>
-                  {open ? (
-                    <div id={panelId} className="border-t border-border px-3 pt-2 pb-3">
-                      <p className="text-sm leading-6">{skill.description}</p>
-                      <div className="mt-2 flex gap-1">
-                        <button
-                          type="button"
-                          className="inline-flex min-h-11 items-center px-2 text-sm underline-offset-2 hover:underline"
-                          onClick={() => setEditing(skill.name)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="inline-flex min-h-11 items-center px-2 text-sm underline-offset-2 hover:underline"
-                          onClick={() => onInsertSkill(skill.name)}
-                        >
-                          Insert
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-          {skippedSkills.length > 0 ? (
-            <p className="mt-2 text-sm text-destructive">
-              {skippedSkills.length} skill file{skippedSkills.length === 1 ? "" : "s"} skipped. Check the frontmatter.
-            </p>
-          ) : null}
-          <SkillEditor
-            key={creating ? "new" : editing ?? "closed"}
-            open={creating || editing !== null}
-            skillName={creating ? null : editing}
-            onClose={() => {
-              setCreating(false);
-              setEditing(null);
-            }}
-            onSaved={async (savedName) => {
-              await refreshSkills();
-              setExpanded(savedName || null);
-            }}
-          />
-        </section>
+        <SkillsDesk onInsertSkill={onInsertSkill} />
         <section>
           <h3 className="text-base font-medium tracking-tight">Tools</h3>
           <p className="mt-2 text-sm leading-6">
