@@ -8,7 +8,7 @@ export function meridianHome(): string {
 }
 
 export function dataDir(): string {
-  const dir = path.join(meridianHome(), "data");
+  const dir = path.join(/* turbopackIgnore: true */ meridianHome(), "data");
   mkdirSync(dir, { recursive: true });
   return dir;
 }

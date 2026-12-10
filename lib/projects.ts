@@ -76,7 +76,7 @@ function hiddenEntry(name: string, includeDotfiles: boolean): boolean {
 }
 
 export function projectsHome(): string {
-  return path.join(dataDir(), "projects");
+  return path.join(/* turbopackIgnore: true */ dataDir(), "projects");
 }
 
 export function getProject(id: string): ProjectRecord | null {
@@ -90,7 +90,7 @@ export function listProjects(): ProjectRecord[] {
 export function createProject(name: string): ProjectRecord {
   const projectName = cleanName(name);
   const id = randomUUID();
-  const root = path.join(projectsHome(), id);
+  const root = path.join(/* turbopackIgnore: true */ projectsHome(), id);
   mkdirSync(root, { recursive: true });
   const project: ProjectRecord = { id, name: projectName, root, managed: true };
   save([...readAll(), project]);
