@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { writeAtomic } from "@/lib/atomic";
 import { legacySkillsDir, skillsDir } from "@/lib/paths";
+import { RESERVED_SKILL_NAMES } from "@/lib/skill-desk";
 import { discoverSkills, splitFrontmatter } from "@/lib/skills";
 
 const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -58,6 +59,9 @@ export function renderSkillMarkdown(draft: Pick<SkillDraft, "name" | "descriptio
 
 function validateDraft(draft: SkillDraft) {
   assertName(draft.name);
+  if (RESERVED_SKILL_NAMES.has(draft.name)) {
+    throw new Error(`"${draft.name}" is reserved for a chat mode.`);
+  }
   const description = draft.description.trim();
   if (!description || description.length > MAX_DESCRIPTION) {
     throw new Error("Description is required and must be 1024 characters or fewer.");

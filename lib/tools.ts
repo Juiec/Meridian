@@ -3,6 +3,7 @@ import { validSize } from "@/lib/image-generator";
 import { ImageSettingsError, resolveImageTarget } from "@/lib/image-settings";
 import { applyMemory, MEMORY_LIMITS, type MemoryOp, type MemoryTarget } from "@/lib/memory";
 import { getProject } from "@/lib/projects";
+import { RESERVED_SKILL_NAMES } from "@/lib/skill-desk";
 import { createSkill, readSkillSource, updateSkill } from "@/lib/skill-store";
 import { discoverSkills, readSkillFile, repoAgentsRoots, type ExtraSkillRoot } from "@/lib/skills";
 import { fileSessionAsTrip, getSession } from "@/lib/sessions";
@@ -453,8 +454,6 @@ export type ToolContext = {
   mode?: "agent" | "ask" | "plan";
   delegate?: (rawArgs: string) => Promise<Record<string, unknown>>;
 };
-
-const RESERVED_SKILL_NAMES = new Set(["ask", "plan", "agent"]);
 
 function writeSkill(args: Record<string, unknown>): Record<string, unknown> {
   const name = typeof args.name === "string" ? args.name.trim() : "";

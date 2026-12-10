@@ -36,6 +36,19 @@ describe("skill store", () => {
     expect(discoverSkills().skills.some((skill) => skill.name === "ship-note")).toBe(false);
   });
 
+  it("refuses a name reserved for a chat mode before writing", () => {
+    expect(() =>
+      createSkill({
+        name: "ask",
+        description: "This must not become a skill.",
+        body: "Nope.",
+        disableModelInvocation: false,
+        references: [],
+      }),
+    ).toThrow(/reserved/);
+    expect(discoverSkills().skills.some((skill) => skill.name === "ask")).toBe(false);
+  });
+
   it("rejects a missing description before writing", () => {
     expect(() =>
       createSkill({
