@@ -3,15 +3,15 @@
 import { app, BrowserWindow, dialog, shell } from "electron";
 
 import {
-  APP_URL,
-  HOST,
   PORT,
+  appUrl,
   desktopMode,
   devtoolsEnabled,
   navigationDecision,
   nodeBinary,
   prepareServer,
   repoRootFrom,
+  resolveTailscaleIpv4,
   stopOwnedProcess,
 } from "./server.mjs";
 
@@ -19,6 +19,11 @@ const repoRoot = repoRootFrom(import.meta.url);
 const mode = desktopMode();
 const devtools = devtoolsEnabled();
 const smoke = process.env.MERIDIAN_DESKTOP_SMOKE === "1";
+let appHost = "";
+
+function decide(target) {
+  return navigationDecision(target, { host: appHost });
+}
 
 let owned = null;
 let shuttingDown = false;
@@ -92,10 +97,14 @@ async function boot() {
   await win.loadURL(splash("Starting Meridian…"));
   let trackExit = false;
   try {
-    console.error(`[meridian-desktop] next ${mode} on ${HOST}:${PORT}; window ${APP_URL}`);
+    const host = await resolveTailscaleIpv4();
+    appHost = host;
+    const url = appUrl(host);
+    console.error(`[meridian-desktop] next ${mode} on ${host}:${PORT}; window ${url}`);
     const result = await prepareServer({
       repoRoot,
       mode,
+      host,
       nodeBin: nodeBinary(),
       onChild(child) {
         owned = child;
@@ -108,14 +117,14 @@ async function boot() {
     if (result.action === "reuse") {
       owned = null;
       console.error(
-        `[meridian-desktop] Using the Meridian server already at ${APP_URL}. Quit will leave that process running.`,
+        `[meridian-desktop] Using the Meridian server already at ${url}. Quit will leave that process running.`,
       );
     } else {
       trackExit = true;
-      console.error(`[meridian-desktop] Server is ready at ${APP_URL}`);
+      console.error(`[meridian-desktop] Server is ready at ${url}`);
     }
     wire(win);
-    await win.loadURL(APP_URL);
+    await win.loadURL(url);
     if (devtools) win.webContents.openDevTools({ mode: "detach" });
   } catch (err) {
     await fail(err, win);
@@ -125,13 +134,13 @@ async function boot() {
 function wire(win) {
   win.webContents.on("did-fail-load", (_event, code, description, validatedURL, isMainFrame) => {
     if (!isMainFrame || code === -3) return;
-    if (navigationDecision(validatedURL) !== "allow" || validatedURL.startsWith("data:")) return;
+    if (decide(validatedURL) !== "allow" || validatedURL.startsWith("data:")) return;
     void fail(new Error(`Could not load ${validatedURL} (${code} ${description}).`), win);
   });
   win.webContents.on("did-finish-load", () => {
     if (!smoke) return;
     const current = win.webContents.getURL();
-    if (navigationDecision(current) !== "allow" || current.startsWith("data:")) return;
+    if (decide(current) !== "allow" || current.startsWith("data:")) return;
     const title = win.webContents.getTitle();
     if (!/Meridian/i.test(title)) {
       void fail(new Error(`Expected the page title to mention Meridian, got ${JSON.stringify(title)}.`), win);
@@ -167,11 +176,11 @@ function createWindow() {
     win.show();
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (navigationDecision(url) === "external") void shell.openExternal(url);
+    if (decide(url) === "external") void shell.openExternal(url);
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (event, url) => {
-    const decision = navigationDecision(url);
+    const decision = decide(url);
     if (decision === "allow") return;
     event.preventDefault();
     if (decision === "external") void shell.openExternal(url);

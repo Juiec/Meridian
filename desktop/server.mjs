@@ -1,15 +1,14 @@
-// Start, reuse, or refuse the Meridian Next.js server.
-// The desktop window loads 127.0.0.1. The server still binds 0.0.0.0, same as npm run dev.
+// Start, reuse, or refuse the Meridian Next.js server on this machine's Tailscale address.
+// npm run dev still binds 0.0.0.0. The desktop window does not.
 
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const PORT = 43123;
-export const HOST = "0.0.0.0";
-export const APP_URL = `http://127.0.0.1:${PORT}`;
 
 const MERIDIAN_MARK = "A personal agent for a model you host";
 
@@ -45,17 +44,80 @@ export function nextBinary(repoRoot) {
   return path.join(repoRoot, "node_modules", "next", "dist", "bin", "next");
 }
 
-export function serverLaunchSpec({ repoRoot, mode, nodeBin }) {
+export function isTailscaleIpv4(value) {
+  if (typeof value !== "string") return false;
+  const parts = value.trim().split(".");
+  if (parts.length !== 4) return false;
+  const nums = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : NaN));
+  if (nums.some((n) => !Number.isInteger(n) || n > 255)) return false;
+  return nums[0] === 100 && nums[1] >= 64 && nums[1] <= 127;
+}
+
+export function appUrl(host, port = PORT) {
+  return `http://${host}:${port}`;
+}
+
+export function parseTailscaleIp(text) {
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const candidate = line.trim();
+    if (isTailscaleIpv4(candidate)) return candidate;
+  }
+  return "";
+}
+
+export function tailscaleIpFromInterfaces(interfaces) {
+  for (const addrs of Object.values(interfaces ?? {})) {
+    for (const addr of addrs ?? []) {
+      const v4 = addr?.family === "IPv4" || addr?.family === 4;
+      if (v4 && isTailscaleIpv4(addr.address)) return addr.address;
+    }
+  }
+  return "";
+}
+
+function execFileText(command, args) {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { timeout: 2000, windowsHide: true }, (err, stdout) => {
+      if (err) reject(err);
+      else resolve(String(stdout ?? ""));
+    });
+  });
+}
+
+export async function resolveTailscaleIpv4({
+  env = process.env,
+  interfaces = os.networkInterfaces(),
+  run = execFileText,
+} = {}) {
+  const explicit = typeof env.MERIDIAN_TAILSCALE_IP === "string" ? env.MERIDIAN_TAILSCALE_IP.trim() : "";
+  if (explicit) {
+    if (!isTailscaleIpv4(explicit)) {
+      throw new Error(
+        `MERIDIAN_TAILSCALE_IP must be this machine's Tailscale IPv4, such as 100.126.121.97. Got ${explicit}.`,
+      );
+    }
+    return explicit;
+  }
+  try {
+    const fromCli = parseTailscaleIp(await run("tailscale", ["ip", "-4"]));
+    if (fromCli) return fromCli;
+  } catch {
+    // The CLI is optional. An address on the Tailscale interface is enough.
+  }
+  const fromNic = tailscaleIpFromInterfaces(interfaces);
+  if (fromNic) return fromNic;
+  throw new Error(
+    "This desktop window runs on this machine's Tailscale address. Connect Tailscale so `tailscale ip -4` prints a 100.x address, then launch Meridian again.",
+  );
+}
+
+export function serverLaunchSpec({ repoRoot, mode, nodeBin, host }) {
+  if (!isTailscaleIpv4(host)) {
+    throw new Error(`The desktop server needs a Tailscale IPv4 to bind, such as 100.126.121.97. Got ${host || "nothing"}.`);
+  }
   return {
     command: nodeBin,
-    args: [
-      nextBinary(repoRoot),
-      mode === "start" ? "start" : "dev",
-      "--hostname",
-      HOST,
-      "--port",
-      String(PORT),
-    ],
+    args: [nextBinary(repoRoot), mode === "start" ? "start" : "dev", "--hostname", host, "--port", String(PORT)],
     cwd: repoRoot,
   };
 }
@@ -79,7 +141,7 @@ export function looksLikeMeridian(status, body) {
   return head.includes(MERIDIAN_MARK);
 }
 
-export function navigationDecision(target) {
+export function navigationDecision(target, { host } = {}) {
   let parsed;
   try {
     parsed = new URL(target);
@@ -89,8 +151,9 @@ export function navigationDecision(target) {
   if (parsed.protocol === "data:") {
     return target.startsWith("data:text/html") ? "allow" : "deny";
   }
-  const appHost = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
-  if (parsed.protocol === "http:" && appHost && parsed.port === String(PORT)) return "allow";
+  const loopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+  const ownTailscale = Boolean(host) && parsed.hostname === host;
+  if (parsed.protocol === "http:" && (ownTailscale || loopback) && parsed.port === String(PORT)) return "allow";
   if (parsed.protocol === "http:" || parsed.protocol === "https:") return "external";
   return "deny";
 }
@@ -135,12 +198,14 @@ export async function probeApp(url, { fetchImpl = globalThis.fetch, timeoutMs = 
 
 export async function planLaunch({
   port = PORT,
-  url = APP_URL,
-  connectImpl = canConnect,
+  url,
+  connectImpl = (nextPort, host) => canConnect(nextPort, host),
   fetchImpl,
   probeTimeoutMs = 15_000,
 } = {}) {
-  const open = await connectImpl(port);
+  if (!url) throw new Error("planLaunch requires the Tailscale URL.");
+  const host = new URL(url).hostname;
+  const open = await connectImpl(port, host);
   if (!open) return { action: "spawn", url };
   const probe = await probeApp(url, { fetchImpl, timeoutMs: probeTimeoutMs });
   if (probe.meridian) return { action: "reuse", url };
@@ -155,7 +220,7 @@ export function delay(ms) {
 }
 
 export async function waitForReady({
-  url = APP_URL,
+  url,
   timeoutMs = 180_000,
   intervalMs = 400,
   probeTimeoutMs = 90_000,
@@ -163,6 +228,7 @@ export async function waitForReady({
   acceptOk = false,
   isCancelled,
 } = {}) {
+  if (!url) throw new Error("waitForReady requires the Tailscale URL.");
   const deadline = Date.now() + timeoutMs;
   let last = "no response yet";
   while (Date.now() < deadline) {
@@ -179,13 +245,13 @@ export async function waitForReady({
   throw new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s waiting for ${url}. ${last}`);
 }
 
-export async function waitUntilClosed(port = PORT, timeoutMs = 8_000) {
+export async function waitUntilClosed(port = PORT, timeoutMs = 8_000, host = "127.0.0.1") {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (!(await canConnect(port, "127.0.0.1", 200))) return true;
+    if (!(await canConnect(port, host, 200))) return true;
     await delay(150);
   }
-  return !(await canConnect(port, "127.0.0.1", 200));
+  return !(await canConnect(port, host, 200));
 }
 
 function spawnOptions() {
@@ -205,9 +271,9 @@ function writeOut(chunk) {
   }
 }
 
-export function spawnServer({ repoRoot, mode, nodeBin, env, spawnImpl = spawn, log = writeOut }) {
+export function spawnServer({ repoRoot, mode, nodeBin, host, env, spawnImpl = spawn, log = writeOut }) {
   assertServerFiles(repoRoot, mode);
-  const spec = serverLaunchSpec({ repoRoot, mode, nodeBin });
+  const spec = serverLaunchSpec({ repoRoot, mode, nodeBin, host });
   const child = spawnImpl(spec.command, spec.args, {
     cwd: spec.cwd,
     env: childEnvironment(env),
@@ -274,6 +340,7 @@ export async function prepareServer({
   repoRoot,
   mode = "dev",
   nodeBin = nodeBinary(),
+  host,
   env,
   fetchImpl,
   connectImpl,
@@ -282,12 +349,16 @@ export async function prepareServer({
   onChild,
 } = {}) {
   if (!repoRoot) throw new Error("repoRoot is required.");
-  const plan = await planLaunch({ fetchImpl, connectImpl });
+  if (!isTailscaleIpv4(host)) {
+    throw new Error(`The desktop server needs a Tailscale IPv4 to bind, such as 100.126.121.97. Got ${host || "nothing"}.`);
+  }
+  const url = appUrl(host);
+  const plan = await planLaunch({ url, fetchImpl, connectImpl });
   if (plan.action === "error") throw new Error(plan.message);
   // A server we did not start must keep running after the window closes.
-  if (plan.action === "reuse") return { action: "reuse", url: APP_URL, child: null };
+  if (plan.action === "reuse") return { action: "reuse", url, child: null };
 
-  const started = spawnServer({ repoRoot, mode, nodeBin, env, spawnImpl, log });
+  const started = spawnServer({ repoRoot, mode, nodeBin, host, env, spawnImpl, log });
   const { child } = started;
   onChild?.(child);
 
@@ -301,7 +372,7 @@ export async function prepareServer({
   });
 
   const outcome = await Promise.race([
-    waitForReady({ fetchImpl, acceptOk: true }).then(() => ({ ok: true })),
+    waitForReady({ url, fetchImpl, acceptOk: true }).then(() => ({ ok: true })),
     earlyExit.then((err) => ({ ok: false, err })),
   ]);
 
@@ -310,7 +381,7 @@ export async function prepareServer({
     const tail = started.outputTail();
     throw new Error(tail ? `${outcome.err.message}\n\n${tail}` : outcome.err.message);
   }
-  return { action: "spawn", url: APP_URL, child };
+  return { action: "spawn", url, child };
 }
 
 function isDirectRun(moduleUrl) {
@@ -322,12 +393,14 @@ function isDirectRun(moduleUrl) {
 async function runSmoke() {
   const repoRoot = repoRootFrom(import.meta.url);
   const mode = desktopMode();
+  const host = await resolveTailscaleIpv4();
   let child = null;
   let spawned = false;
   try {
     const result = await prepareServer({
       repoRoot,
       mode,
+      host,
       onChild(next) {
         child = next;
       },
@@ -343,7 +416,7 @@ async function runSmoke() {
     if (child) await stopOwnedProcess(child);
   }
   if (!spawned) return;
-  const closed = await waitUntilClosed(PORT);
+  const closed = await waitUntilClosed(PORT, 8_000, host);
   if (!closed) throw new Error(`Port ${PORT} is still open after the server was stopped.`);
   console.error("[meridian-desktop] stopped");
 }

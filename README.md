@@ -28,11 +28,13 @@ Open [http://127.0.0.1:43123](http://127.0.0.1:43123) locally, or `http://<tails
 
 `npm run desktop` opens Meridian in a native window. `npm run electron` is the same command. The first run installs Electron into `desktop/` (it is not part of the Next.js install, and the Docker image does not download it). Electron 45 needs Node.js 22.12 or newer.
 
-The shell starts the Next.js server the same way `npm run dev` does: `next dev` on `0.0.0.0:43123`. The window loads [http://127.0.0.1:43123](http://127.0.0.1:43123) only. It does not open the Tailscale address. Closing the window, or Ctrl+C in the terminal, quits the app and stops the server this shell started.
+The shell finds this machine’s Tailscale IPv4 and starts Next.js on that address at port 43123. The address is whatever `tailscale ip -4` prints, or the `100.x` address on the Tailscale interface, for example `100.126.121.97`. The window loads that URL, such as `http://100.126.121.97:43123`. Another device on your tailnet opens the same URL. Closing the window, or Ctrl+C in the terminal, quits the app and stops the server this shell started.
 
-`npm run dev` is unchanged. Use it for a browser tab, or when another device on your tailnet should open `http://<tailscale-ip>:43123`. The desktop app adds no login and does not change the bind. Do not forward port 43123 on your router.
+`npm run dev` is unchanged. It still listens on `0.0.0.0:43123`, so a browser on this machine can use [http://127.0.0.1:43123](http://127.0.0.1:43123). The desktop app does not bind every interface, and it adds no login. Do not forward port 43123 on your router.
 
-If Meridian is already listening on port 43123, the window uses that server and leaves it running when you quit. If some other program has the port, the app stops and says so. It does not kill that program.
+Set `MERIDIAN_TAILSCALE_IP` only when you need to pick the address yourself. It has to be a Tailscale IPv4, such as `100.126.121.97`. If Tailscale is not connected, the desktop app stops and says so. It does not fall back to localhost.
+
+If Meridian is already listening on that Tailscale address, the window uses that server and leaves it running when you quit. If some other program has the address, the app stops and says so. It does not kill that program.
 
 The first launch compiles the dev server, so the window can sit on “Starting Meridian…” for a bit. After `npm run build`, the same window can use the production server:
 
@@ -270,7 +272,7 @@ Hermes and Pi ideas, and where they live here:
 | MCP client and custom tools | `lib/mcp-runtime.ts` connects stdio, streamable HTTP, and SSE. `lib/custom-tools.ts` calls webhooks. `lib/tool-registry.ts` merges them with built-ins without letting either replace a built-in name, including `memory`, `skill_view`, `list_skills`, `skill_write`, `fetch_url`, `current_time`, `image_generate`, `workspace_*`, or `travel_*`. |
 | Travel lookups and the trip map | `lib/travel.ts` calls Open-Meteo, Nominatim, and OSRM. `lib/travel-math.ts` is the haversine and illustrative fare math. `lib/travel-store.ts` stores each plan and the price URL. `lib/trip-pdf.ts` builds the export. `components/travel-screen.tsx` and `components/trip-map.tsx` are the page and Leaflet map. |
 | Project folder bound to a chat | `lib/projects.ts` stores the list in `data/projects.json`. `lib/workspace.ts` lists, reads, writes, and runs inside that folder. |
-| Desktop window | `desktop/main.mjs` starts or reuses the Next.js server and opens `http://127.0.0.1:43123`. Browser and Tailscale access stay on `npm run dev` and `npm start`. |
+| Desktop window | `desktop/main.mjs` binds Next.js to this machine’s Tailscale IPv4 and opens `http://<that-address>:43123`. `npm run dev` and `npm start` still listen on `0.0.0.0`. |
 
 `agent/AGENTS.md` is the model’s project context.
 
@@ -315,7 +317,7 @@ That script is the one on the [download page](https://tailscale.com/download). O
 
 ```bash
 npm run dev      # 0.0.0.0:43123 — http://127.0.0.1:43123 here, or http://<magicdns-host>:43123 on your tailnet
-npm run desktop  # native window at http://127.0.0.1:43123 (npm run electron is the same command)
+npm run desktop  # native window on this machine’s Tailscale IP, port 43123 (npm run electron is the same command)
 npm test         # vitest, including prompt assembly, memory limits, the skill loader, and the desktop shell
 npm run lint
 npm run build

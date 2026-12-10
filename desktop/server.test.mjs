@@ -6,19 +6,21 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  APP_URL,
-  HOST,
   PORT,
   assertServerFiles,
   childEnvironment,
   desktopMode,
   devtoolsEnabled,
+  isTailscaleIpv4,
   looksLikeMeridian,
   navigationDecision,
   nodeBinary,
+  parseTailscaleIp,
   planLaunch,
+  resolveTailscaleIpv4,
   serverLaunchSpec,
   stopOwnedProcess,
+  tailscaleIpFromInterfaces,
   waitForReady,
   waitUntilClosed,
 } from "./server.mjs";
@@ -54,19 +56,22 @@ async function waitDead(pid) {
 }
 
 describe("desktop server launch", () => {
-  it("matches the npm dev and start scripts", () => {
+  it("binds the desktop server to the Tailscale address and leaves npm run dev on every interface", () => {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-    const dev = serverLaunchSpec({ repoRoot: "/repo", mode: "dev", nodeBin: "/usr/bin/node" });
-    const start = serverLaunchSpec({ repoRoot: "/repo", mode: "start", nodeBin: "/usr/bin/node" });
-    expect(`next ${dev.args.slice(1).join(" ")}`).toBe(pkg.scripts.dev);
-    expect(`next ${start.args.slice(1).join(" ")}`).toBe(pkg.scripts.start);
+    const host = "100.126.121.97";
+    const dev = serverLaunchSpec({ repoRoot: "/repo", mode: "dev", nodeBin: "/usr/bin/node", host });
+    const start = serverLaunchSpec({ repoRoot: "/repo", mode: "start", nodeBin: "/usr/bin/node", host });
+    expect(dev.args.slice(1)).toEqual(["dev", "--hostname", host, "--port", "43123"]);
+    expect(start.args.slice(1)).toEqual(["start", "--hostname", host, "--port", "43123"]);
+    expect(pkg.scripts.dev).toBe("next dev --hostname 0.0.0.0 --port 43123");
+    expect(pkg.scripts.start).toBe("next start --hostname 0.0.0.0 --port 43123");
     expect(dev.command).toBe("/usr/bin/node");
     expect(dev.cwd).toBe("/repo");
     expect(dev.args[0]).toBe(path.join("/repo", "node_modules", "next", "dist", "bin", "next"));
-    expect(dev.args).toContain("--hostname");
-    expect(dev.args).toContain(HOST);
     expect(dev.args).toContain(String(PORT));
-    expect(APP_URL).toBe("http://127.0.0.1:43123");
+    expect(() => serverLaunchSpec({ repoRoot: "/repo", mode: "dev", nodeBin: "node", host: "127.0.0.1" })).toThrow(
+      /Tailscale IPv4/,
+    );
   });
 
   it("selects dev, start, and devtools from flags or env", () => {
@@ -177,19 +182,86 @@ describe("desktop port policy", () => {
   });
 });
 
+describe("tailscale address", () => {
+  it("accepts this machine's Tailscale range and refuses other addresses", () => {
+    expect(isTailscaleIpv4("100.126.121.97")).toBe(true);
+    expect(isTailscaleIpv4("100.64.0.1")).toBe(true);
+    expect(isTailscaleIpv4("100.127.255.255")).toBe(true);
+    expect(isTailscaleIpv4(" 100.126.121.97 ")).toBe(true);
+    expect(isTailscaleIpv4("100.63.255.255")).toBe(false);
+    expect(isTailscaleIpv4("100.128.0.1")).toBe(false);
+    expect(isTailscaleIpv4("127.0.0.1")).toBe(false);
+    expect(isTailscaleIpv4("10.0.0.1")).toBe(false);
+    expect(isTailscaleIpv4("100.126.121.97:43123")).toBe(false);
+    expect(parseTailscaleIp("100.126.121.97\nfd7a:115c:a1e0::1\n")).toBe("100.126.121.97");
+    expect(
+      tailscaleIpFromInterfaces({
+        lo: [{ family: "IPv4", address: "127.0.0.1" }],
+        tailscale0: [{ family: "IPv4", address: "100.126.121.97" }],
+      }),
+    ).toBe("100.126.121.97");
+  });
+
+  it("prefers an explicit address, then the CLI, then the interface", async () => {
+    await expect(
+      resolveTailscaleIpv4({
+        env: { MERIDIAN_TAILSCALE_IP: "100.126.121.97" },
+        interfaces: {},
+        run: async () => {
+          throw new Error("cli should not run");
+        },
+      }),
+    ).resolves.toBe("100.126.121.97");
+    await expect(
+      resolveTailscaleIpv4({
+        env: {},
+        interfaces: { tailscale0: [{ family: "IPv4", address: "100.64.0.8" }] },
+        run: async () => "100.126.121.97\n",
+      }),
+    ).resolves.toBe("100.126.121.97");
+    await expect(
+      resolveTailscaleIpv4({
+        env: {},
+        interfaces: { tailscale0: [{ family: 4, address: "100.126.121.97" }] },
+        run: async () => {
+          throw new Error("ENOENT");
+        },
+      }),
+    ).resolves.toBe("100.126.121.97");
+    await expect(
+      resolveTailscaleIpv4({
+        env: { MERIDIAN_TAILSCALE_IP: "127.0.0.1" },
+        interfaces: {},
+        run: async () => "",
+      }),
+    ).rejects.toThrow(/100\.126\.121\.97/);
+    await expect(
+      resolveTailscaleIpv4({
+        env: {},
+        interfaces: { en0: [{ family: "IPv4", address: "172.30.0.2" }] },
+        run: async () => {
+          throw new Error("ENOENT");
+        },
+      }),
+    ).rejects.toThrow(/Connect Tailscale/);
+  });
+});
+
 describe("desktop navigation", () => {
-  it("keeps the window on the local app and sends other web links out", () => {
-    expect(navigationDecision("http://127.0.0.1:43123/")).toBe("allow");
-    expect(navigationDecision("http://127.0.0.1:43123/travel")).toBe("allow");
-    expect(navigationDecision("http://localhost:43123/settings")).toBe("allow");
-    expect(navigationDecision("data:text/html,hi")).toBe("allow");
-    expect(navigationDecision("https://www.google.com/travel/flights")).toBe("external");
-    expect(navigationDecision("http://100.64.0.2:43123/")).toBe("external");
-    expect(navigationDecision("http://127.0.0.1:1234/v1")).toBe("external");
-    expect(navigationDecision("file:///etc/passwd")).toBe("deny");
-    expect(navigationDecision("data:text/javascript,alert(1)")).toBe("deny");
-    expect(navigationDecision("javascript:alert(1)")).toBe("deny");
-    expect(navigationDecision("not a url")).toBe("deny");
+  it("keeps the window on this machine's Tailscale address and sends other web links out", () => {
+    const host = "100.126.121.97";
+    expect(navigationDecision("http://100.126.121.97:43123/", { host })).toBe("allow");
+    expect(navigationDecision("http://100.126.121.97:43123/travel", { host })).toBe("allow");
+    expect(navigationDecision("http://127.0.0.1:43123/", { host })).toBe("allow");
+    expect(navigationDecision("http://localhost:43123/settings", { host })).toBe("allow");
+    expect(navigationDecision("data:text/html,hi", { host })).toBe("allow");
+    expect(navigationDecision("https://www.google.com/travel/flights", { host })).toBe("external");
+    expect(navigationDecision("http://100.64.0.2:43123/", { host })).toBe("external");
+    expect(navigationDecision("http://127.0.0.1:1234/v1", { host })).toBe("external");
+    expect(navigationDecision("file:///etc/passwd", { host })).toBe("deny");
+    expect(navigationDecision("data:text/javascript,alert(1)", { host })).toBe("deny");
+    expect(navigationDecision("javascript:alert(1)", { host })).toBe("deny");
+    expect(navigationDecision("not a url", { host })).toBe("deny");
   });
 });
 
