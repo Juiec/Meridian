@@ -1213,6 +1213,7 @@ function reduceFlight(current: Flight, event: AgentEvent): Flight {
         name: event.call.name,
         arguments: event.call.arguments,
         pending: true,
+        startedAt: Date.now(),
       },
     ];
     return {
@@ -1244,7 +1245,7 @@ function reduceFlight(current: Flight, event: AgentEvent): Flight {
         ...current.live,
         parts: current.live.parts.map((part) =>
           part.kind === "tool" && part.id === event.toolCallId
-            ? { ...part, result: event.content, pending: false, ok: event.ok }
+            ? { ...part, result: event.content, pending: false, ok: event.ok, finishedAt: Date.now() }
             : part,
         ),
       },

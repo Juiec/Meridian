@@ -44,7 +44,12 @@ describe("groupMessages", () => {
       expect(items[1].parts.map((part) => part.kind)).toEqual(["text", "tool", "text"]);
       const tool = items[1].parts[1];
       expect(tool?.kind).toBe("tool");
-      if (tool?.kind === "tool") expect(tool.ok).toBe(true);
+      if (tool?.kind === "tool") {
+        expect(tool.ok).toBe(true);
+        expect(tool.startedAt).toBe(2);
+        expect(tool.finishedAt).toBe(3);
+        expect(tool.result).toContain("Updated USER.");
+      }
     }
   });
 

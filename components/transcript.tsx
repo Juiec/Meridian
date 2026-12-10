@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { CONTEXT_CLEANED_PREFIX } from "@/lib/context-usage";
 import { groupMessages, type ToolPart, type TranscriptItem } from "@/lib/group-messages";
 import type { StoredMessage } from "@/lib/types";
+import { foldToolSteps, type StepPart } from "@/lib/work-log";
 import { cn } from "cn";
 
 export type LivePart =
@@ -145,19 +146,13 @@ export const Transcript = forwardRef<TranscriptHandle, {
             {live.parts.some((part) => part.kind === "reasoning") ? null : liveParts.length === 0 ? (
               <Thinking text="" streaming detail={live.status} onceKey={thinkingKey} />
             ) : null}
-            {liveParts.map((part, index) => {
-              if (part.kind === "reasoning") {
-                return <Thinking key={`live-r-${index}`} text={part.text} streaming detail={live.status} onceKey={thinkingKey} />;
-              }
-              if (part.kind === "text") return <AssistantText key={`live-t-${index}`} text={part.text} />;
-              return (
-                <ToolOrQuestion
-                  key={part.id || `live-tool-${index}`}
-                  part={part}
-                  onConfirmImage={onConfirmImage}
-                />
-              );
-            })}
+            <TurnParts
+              parts={liveParts}
+              onConfirmImage={onConfirmImage}
+              streaming
+              detail={live.status}
+              thinkingKey={thinkingKey}
+            />
           </article>
         ) : null}
       </div>
@@ -276,17 +271,7 @@ function TranscriptEntry({
   return (
     <article className="max-w-[46rem] space-y-3 text-[15px]">
       {item.reasoning ? <Thinking text={item.reasoning} /> : null}
-      {parts.map((part, index) =>
-        part.kind === "text" ? (
-          <AssistantText key={`${item.id}-text-${index}`} text={part.text} />
-        ) : (
-          <ToolOrQuestion
-            key={part.id || `${item.id}-tool-${index}`}
-            part={part}
-            onConfirmImage={onConfirmImage}
-          />
-        ),
-      )}
+      <TurnParts parts={parts} onConfirmImage={onConfirmImage} />
     </article>
   );
 }
@@ -379,6 +364,106 @@ function isOpenQuestion(
 
 function visibleLiveParts(parts: LivePart[]): LivePart[] {
   return parts.filter((part) => !(part.kind === "tool" && isQuestionPart(part) && !part.result));
+}
+
+function TurnParts({
+  parts,
+  onConfirmImage,
+  streaming = false,
+  detail,
+  thinkingKey,
+}: {
+  parts: StepPart[];
+  onConfirmImage?: (toolCallId: string) => Promise<void>;
+  streaming?: boolean;
+  detail?: string;
+  thinkingKey?: string;
+}) {
+  const blocks = foldToolSteps(parts);
+  return (
+    <>
+      {blocks.map((block, index) => {
+        if (block.kind === "work") {
+          return (
+            <WorkLog
+              key={block.id}
+              label={block.label}
+              failed={block.failed > 0}
+              tools={block.tools}
+              onConfirmImage={onConfirmImage}
+            />
+          );
+        }
+        const part = block.part;
+        if (part.kind === "reasoning") {
+          return (
+            <Thinking
+              key={`reason-${index}`}
+              text={part.text}
+              streaming={streaming}
+              detail={detail}
+              onceKey={thinkingKey}
+            />
+          );
+        }
+        if (part.kind === "text") return <AssistantText key={`text-${index}`} text={part.text} />;
+        return (
+          <ToolOrQuestion
+            key={part.id || `tool-${index}`}
+            part={part}
+            onConfirmImage={onConfirmImage}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+function WorkLog({
+  label,
+  failed,
+  tools,
+  onConfirmImage,
+}: {
+  label: string;
+  failed: boolean;
+  tools: ToolPart[];
+  onConfirmImage?: (toolCallId: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="text-sm">
+      <button
+        type="button"
+        className="group flex min-h-11 w-full items-center gap-2 rounded-sm py-2 text-left"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-label={open ? `Fold work log: ${label}` : `Show work log: ${label}`}
+      >
+        <span aria-hidden className="h-px min-w-4 flex-1 bg-border group-hover:bg-primary/70" />
+        <span className="inline-flex min-w-0 max-w-[85%] items-center gap-2 text-muted-foreground">
+          <span
+            className={cn("size-1.5 shrink-0 rounded-full", failed ? "bg-destructive" : "bg-sage")}
+            aria-hidden
+          />
+          <span className="text-pretty text-left text-sm leading-5">{label}</span>
+          <DisclosureChevron open={open} />
+        </span>
+        <span aria-hidden className="h-px min-w-4 flex-1 bg-border group-hover:bg-primary/70" />
+      </button>
+      {open ? (
+        <div className="space-y-2 pt-1">
+          {tools.map((part, index) => (
+            <ToolOrQuestion
+              key={part.id || `step-${index}`}
+              part={part}
+              onConfirmImage={onConfirmImage}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function ToolOrQuestion({
