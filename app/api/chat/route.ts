@@ -2,14 +2,12 @@ import { connection } from "next/server";
 
 import { runTurn } from "@/lib/agent";
 import { prepareAttachments, type IncomingAttachment } from "@/lib/attachments";
+import { createDetachedChatStream } from "@/lib/chat-stream";
 import { CHAT_MESSAGE_MAX_CHARS } from "@/lib/paste-text";
-import { messageOf } from "@/lib/errors";
 import { jsonError, readBody } from "@/lib/http";
-import { claimRun, completionSignal, drainSteers, finishRun } from "@/lib/runs";
+import { claimRun, completionSignal, drainSteers } from "@/lib/runs";
 import { getSession, lastUserMessage } from "@/lib/sessions";
 import { getSettings } from "@/lib/settings";
-import { encodeSse } from "@/lib/sse";
-import type { AgentEvent } from "@/lib/types";
 
 export async function POST(request: Request) {
   await connection();
@@ -44,41 +42,21 @@ export async function POST(request: Request) {
 
   const controller = claimRun(sessionId);
   if (!controller) return jsonError("This session is already running.", 409);
-  const abort = () => controller.abort();
-  request.signal.addEventListener("abort", abort);
 
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    async start(streamController) {
-      const emit = (event: AgentEvent) => {
-        streamController.enqueue(encoder.encode(encodeSse(event.type, event)));
-      };
-      try {
-        await runTurn({
-          sessionId,
-          content,
-          attachments: replay ? undefined : prepared.attachments,
-          replay,
-          signal: controller.signal,
-          pullSteers: () => drainSteers(sessionId),
-          completionSignal: () => completionSignal(sessionId, controller.signal),
-          emit,
-        });
-      } catch (err) {
-        emit({ type: "error", message: messageOf(err) });
-      } finally {
-        request.signal.removeEventListener("abort", abort);
-        finishRun(sessionId);
-        try {
-          streamController.close();
-        } catch {
-          // The client already hung up.
-        }
-      }
-    },
-    cancel() {
-      controller.abort();
-    },
+  // Leaving the page cancels this response. The turn keeps running until Stop.
+  const stream = createDetachedChatStream({
+    sessionId,
+    run: (emit) =>
+      runTurn({
+        sessionId,
+        content,
+        attachments: replay ? undefined : prepared.attachments,
+        replay,
+        signal: controller.signal,
+        pullSteers: () => drainSteers(sessionId),
+        completionSignal: () => completionSignal(sessionId, controller.signal),
+        emit,
+      }),
   });
 
   return new Response(stream, {
