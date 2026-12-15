@@ -4,6 +4,7 @@ import { isChatMode } from "@/lib/chat-mode";
 import { caught, jsonError, readBody } from "@/lib/http";
 import { getFolder } from "@/lib/folders";
 import { getProject } from "@/lib/projects";
+import { runActive, runDraft } from "@/lib/runs";
 import { deleteSession, fileSessionAsTrip, getSession, listMessages, toSummary, updateSession } from "@/lib/sessions";
 import { endpointSettingsList } from "@/lib/settings";
 
@@ -14,7 +15,13 @@ export async function GET(_request: Request, context: Context) {
   const { id } = await context.params;
   const session = getSession(id);
   if (!session) return jsonError("Session not found.", 404);
-  return Response.json({ session, messages: listMessages(id), summary: toSummary(session) });
+  return Response.json({
+    session,
+    messages: listMessages(id),
+    summary: toSummary(session),
+    running: runActive(id),
+    draft: runDraft(id),
+  });
 }
 
 export async function PATCH(request: Request, context: Context) {
