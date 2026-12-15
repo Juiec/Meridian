@@ -18,7 +18,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [http://127.0.0.1:43123](http://127.0.0.1:43123) locally, or `http://<tailscale-ip>:43123` from a device on your tailnet. For a native window on this machine, use [Desktop](#desktop).
+With the default settings, open `http://127.0.0.1:43123` on this machine. To use a particular network interface, set `MERIDIAN_HOSTNAME` in `.env.local`; use that address or the machine's MagicDNS name to connect from your tailnet. For a native window on this machine, use [Desktop](#desktop).
 
 ## Places
 
@@ -26,7 +26,7 @@ The left edge is a slim rail: **Chats**, **Image Studio**, **Travel Planner**, *
 
 **Chats** is the conversation. The Chats button also folds and unfolds the chat list. **Desk** opens the skills, tools, and memory panel already on the right. It is not a separate page. **Image Studio**, **Travel Planner**, and **Settings** cover the chat. The conversation stays mounted underneath, so the draft, the scroll position, and the keyboard focus are still there when you come back to Chats.
 
-`npm run dev` and `npm start` listen on `0.0.0.0:43123`. That includes the Tailscale interface, so another device on your tailnet can open this computer’s MagicDNS name on the same port, for example `http://work-station.tailnet-name.ts.net:43123`. The bind is every interface, not a public tunnel. Do not forward port 43123 on your router. Tailscale is the access boundary, and the app has no login: anyone who can reach that address can use Meridian. The phone talks to Meridian. LM Studio still runs on the machine you configured in Settings.
+`npm run dev` and `npm start` bind to `MERIDIAN_HOSTNAME` on port `43123`. The default is `0.0.0.0` (all interfaces); set a specific interface address in `.env.local` to restrict the bind. Do not forward port 43123 on your router. Tailscale is the access boundary, and the app has no login: anyone who can reach that address can use Meridian. The phone talks to Meridian. LM Studio still runs on the machine you configured in Settings.
 
 `npm test` runs the agent, memory, skill, and client tests against a mock OpenAI server. Tailscale does not need to be running.
 
@@ -36,7 +36,7 @@ The left edge is a slim rail: **Chats**, **Image Studio**, **Travel Planner**, *
 
 The shell finds this machine’s Tailscale IPv4 and starts Next.js on that address at port 43123. The address is whatever `tailscale ip -4` prints, or the `100.x` address on the Tailscale interface, for example `100.64.0.1`. The window loads that URL, such as `http://100.64.0.1:43123`. Another device on your tailnet opens the same URL. Closing the window, or Ctrl+C in the terminal, quits the app and stops the server this shell started.
 
-`npm run dev` is unchanged. It still listens on `0.0.0.0:43123`, so a browser on this machine can use [http://127.0.0.1:43123](http://127.0.0.1:43123). The desktop app does not bind every interface, and it adds no login. Do not forward port 43123 on your router.
+`npm run dev` uses `MERIDIAN_HOSTNAME` from `.env.local`; set it to `0.0.0.0` if you also want to reach the dev server through localhost. The desktop app does not bind every interface, and it adds no login. Do not forward port 43123 on your router.
 
 Set `MERIDIAN_TAILSCALE_IP` only when you need to pick the address yourself. It has to be a Tailscale IPv4, such as `100.64.0.1`. If Tailscale is not connected, the desktop app stops and says so. It does not fall back to localhost.
 
@@ -222,14 +222,14 @@ If the name collides with a built-in or another tool already in the list, Meridi
 
 ### Security
 
-Meridian assumes it is running on your machine, for you. `npm run dev` listens on `0.0.0.0:43123` so a Tailscale peer can open the MagicDNS name. Do not expose port 43123 to the internet, and do not forward it on your router. Tailscale ACLs are the boundary. The app does not add a login.
+Meridian assumes it is running on your machine, for you. `npm run dev` binds to `MERIDIAN_HOSTNAME`, which can be limited to a private interface in `.env.local`. Do not expose port 43123 to the internet, and do not forward it on your router. Tailscale ACLs are the boundary. The app does not add a login.
 
 - stdio servers are arbitrary commands. Only add servers you trust. The process runs as the same user as the app.
 - `workspace_run` is an arbitrary command in the bound project folder, and it runs as the same user as the app. Only bind folders you trust. Environment variables whose names look like keys, tokens, secrets, or passwords are removed before the command starts. `workspace_write` can create or replace files inside that folder. Paths that leave the project are refused, and secret filenames are refused.
 - Custom tools may call localhost and private addresses. That is deliberate, so a webhook on your machine works. `fetch_url` still refuses those addresses. Webhook redirects are checked again, metadata addresses such as `169.254.169.254` are blocked, and headers are dropped if a redirect leaves the original host.
 - Do not put secrets in a URL. Put them in environment variables or headers. Those values live under `data/`, which is gitignored, and are not included in API responses.
 - Inside Docker, a stdio command has to exist in the image (or a mounted path). `node scripts/demo-mcp.mjs` works because the image includes Node and this repo. A server on the host is reachable at `http://host.docker.internal:<port>/…`.
-- Compose publishes Meridian on `127.0.0.1:43123` only, and joins the tailnet through a Tailscale sidecar. Other devices on your tailnet open `http://meridian:43123` (the sidecar’s MagicDNS name), not the Docker host’s name. That does not add a login to the app. Anyone allowed to reach that tailnet address can use it. A checkout running `npm run dev` is reached at the host’s own MagicDNS name instead, because that process listens on `0.0.0.0`.
+- Compose publishes Meridian on `127.0.0.1:43123` only, and joins the tailnet through a Tailscale sidecar. Other devices on your tailnet open `http://meridian:43123` (the sidecar’s MagicDNS name), not the Docker host’s name. That does not add a login to the app. Anyone allowed to reach that tailnet address can use it. A checkout running `npm run dev` is reached at the host’s own Tailscale IP or MagicDNS name.
 
 ## Travel Planner
 
@@ -278,7 +278,7 @@ Hermes and Pi ideas, and where they live here:
 | MCP client and custom tools | `lib/mcp-runtime.ts` connects stdio, streamable HTTP, and SSE. `lib/custom-tools.ts` calls webhooks. `lib/tool-registry.ts` merges them with built-ins without letting either replace a built-in name, including `memory`, `skill_view`, `list_skills`, `skill_write`, `fetch_url`, `current_time`, `image_generate`, `workspace_*`, or `travel_*`. |
 | Travel lookups and the trip map | `lib/travel.ts` calls Open-Meteo, Nominatim, and OSRM. `lib/travel-math.ts` is the haversine and illustrative fare math. `lib/travel-store.ts` stores each plan and the price URL. `lib/trip-pdf.ts` builds the export. `components/travel-screen.tsx` and `components/trip-map.tsx` are the page and Leaflet map. |
 | Project folder bound to a chat | `lib/projects.ts` stores the list in `data/projects.json`. `lib/workspace.ts` lists, reads, writes, and runs inside that folder. |
-| Desktop window | `desktop/main.mjs` binds Next.js to this machine’s Tailscale IPv4 and opens `http://<that-address>:43123`. `npm run dev` and `npm start` still listen on `0.0.0.0`. |
+| Desktop window | `desktop/main.mjs` binds Next.js to this machine’s Tailscale IPv4 and opens `http://<that-address>:43123`. `npm run dev` and `npm start` bind to `MERIDIAN_HOSTNAME`. |
 
 `agent/AGENTS.md` is the model’s project context.
 
@@ -310,7 +310,7 @@ The sidecar logs in from `TS_AUTHKEY` on first start. `TS_STATE_DIR` points at t
 
 Compose publishes **43123** on `127.0.0.1` on the Docker host for local access; tailnet devices connect directly to the sidecar's Tailscale IP or `meridian` MagicDNS name on port **43123**. A server on the Docker host is `http://host.docker.internal:1234/v1`. That name is on the sidecar's hosts file, which Meridian uses because it shares the sidecar network.
 
-`npm run dev` listens on all interfaces at port **43123**, so from another tailnet device use `http://<tailscale-ip>:43123` (or the machine's MagicDNS name). The host running the app needs Tailscale connected and its firewall must allow port **43123** on the tailnet interface. The dev server allows Tailscale IP and `*.ts.net` origins for its development assets. `npm run dev` does not start the sidecar. When LM Studio is on another machine and you are not using Compose, install the client on each of those machines instead. On Linux:
+`npm run dev` listens on the address in `MERIDIAN_HOSTNAME`. For tailnet access, bind to the machine's Tailscale IPv4 or use `0.0.0.0`; then connect from another device at `http://<tailscale-ip>:43123` or the machine's MagicDNS name. The host running the app needs Tailscale connected and its firewall must allow port **43123** on the tailnet interface. The dev server allows Tailscale IP and `*.ts.net` origins for its development assets. `npm run dev` does not start the sidecar. When LM Studio is on another machine and you are not using Compose, install the client on each of those machines instead. On Linux:
 
 ```bash
 curl -fsSL https://tailscale.com/install.sh | sh
@@ -322,10 +322,10 @@ That script is the one on the [download page](https://tailscale.com/download). O
 ## Scripts
 
 ```bash
-npm run dev      # 0.0.0.0:43123 — http://127.0.0.1:43123 here, or http://<magicdns-host>:43123 on your tailnet
+npm run dev      # binds to MERIDIAN_HOSTNAME from .env.local
 npm run desktop  # native window on this machine’s Tailscale IP, port 43123 (npm run electron is the same command)
 npm test         # vitest, including prompt assembly, memory limits, the skill loader, and the desktop shell
 npm run lint
 npm run build
-npm start        # production server on 0.0.0.0:43123 after npm run build
+npm start        # production server on MERIDIAN_HOSTNAME after npm run build
 ```

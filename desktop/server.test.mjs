@@ -63,8 +63,8 @@ describe("desktop server launch", () => {
     const start = serverLaunchSpec({ repoRoot: "/repo", mode: "start", nodeBin: "/usr/bin/node", host });
     expect(dev.args.slice(1)).toEqual(["dev", "--hostname", host, "--port", "43123"]);
     expect(start.args.slice(1)).toEqual(["start", "--hostname", host, "--port", "43123"]);
-    expect(pkg.scripts.dev).toBe("next dev --hostname 0.0.0.0 --port 43123");
-    expect(pkg.scripts.start).toBe("next start --hostname 0.0.0.0 --port 43123");
+    expect(pkg.scripts.dev).toBe("node scripts/next-server.mjs dev");
+    expect(pkg.scripts.start).toBe("node scripts/next-server.mjs start");
     expect(dev.command).toBe("/usr/bin/node");
     expect(dev.cwd).toBe("/repo");
     expect(dev.args[0]).toBe(path.join("/repo", "node_modules", "next", "dist", "bin", "next"));
