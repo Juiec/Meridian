@@ -1,6 +1,6 @@
 "use client";
 
-import { Compass, ImageIcon, Library, MessageSquare, Settings } from "lucide-react";
+import { BookOpen, Compass, ImageIcon, Library, MessageSquare, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -137,6 +137,9 @@ export function PlacesRail({
       <RailLink href="/travel" label="Travel Planner" named={named} active={place === "travel"}>
         <Compass />
       </RailLink>
+      <RailLink href="/knowledge" label="Knowledge" named={named} active={place === "knowledge"}>
+        <BookOpen />
+      </RailLink>
       <span className="flex-1" />
       <RailButton label="Desk" named={named} pressed={deskPressed} onClick={onDesk}>
         <Library />
@@ -171,6 +174,9 @@ export function PlacesBar({
       </BarLink>
       <BarLink href="/travel" label="Travel Planner" short="Travel" active={place === "travel"}>
         <Compass />
+      </BarLink>
+      <BarLink href="/knowledge" label="Knowledge" short="Knowledge" active={place === "knowledge"}>
+        <BookOpen />
       </BarLink>
       <BarButton label="Desk" short="Desk" pressed={deskPressed} onClick={onDesk}>
         <Library />
@@ -245,7 +251,7 @@ function RailLink({
   active,
   children,
 }: {
-  href: "/images" | "/travel" | "/settings";
+  href: "/images" | "/travel" | "/knowledge" | "/settings";
   label: string;
   named: boolean;
   active: boolean;
@@ -308,7 +314,7 @@ function BarLink({
   active,
   children,
 }: {
-  href: "/images" | "/travel" | "/settings";
+  href: "/images" | "/travel" | "/knowledge" | "/settings";
   label: string;
   short: string;
   active: boolean;

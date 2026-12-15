@@ -71,6 +71,37 @@ CREATE TABLE IF NOT EXISTS images (
 );
 
 CREATE INDEX IF NOT EXISTS images_session_created ON images(session_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS knowledge_settings (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  enabled INTEGER NOT NULL DEFAULT 0,
+  endpoint_id TEXT NOT NULL DEFAULT '',
+  embedding_model TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_sources (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  root TEXT,
+  content TEXT,
+  endpoint_id TEXT NOT NULL DEFAULT '',
+  embedding_model TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  indexed_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_chunks (
+  id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL,
+  file_path TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  embedding TEXT NOT NULL,
+  FOREIGN KEY (source_id) REFERENCES knowledge_sources(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS knowledge_chunks_source ON knowledge_chunks(source_id);
 `;
 
 function columnNames(database: DatabaseSync, table: string): Set<string> {

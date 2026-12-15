@@ -22,9 +22,13 @@ With the default settings, open `http://127.0.0.1:43123` on this machine. To use
 
 ## Places
 
-The left edge is a slim rail: **Chats**, **Image Studio**, **Travel Planner**, **Desk**, and **Settings**. Rest the pointer on the rail and it widens to show those names beside the icons. On a phone those same places sit in a bottom bar, so the chat list is not a second column beside the conversation.
+The left edge is a slim rail: **Chats**, **Image Studio**, **Travel Planner**, **Knowledge**, **Desk**, and **Settings**. Rest the pointer on the rail and it widens to show those names beside the icons. On a phone those same places sit in a bottom bar, so the chat list is not a second column beside the conversation.
 
-**Chats** is the conversation. The Chats button also folds and unfolds the chat list. **Desk** opens the skills, tools, and memory panel already on the right. It is not a separate page. **Image Studio**, **Travel Planner**, and **Settings** cover the chat. The conversation stays mounted underneath, so the draft, the scroll position, and the keyboard focus are still there when you come back to Chats.
+**Chats** is the conversation. The Chats button also folds and unfolds the chat list. **Desk** opens the skills, tools, and memory panel already on the right. It is not a separate page. **Image Studio**, **Travel Planner**, **Knowledge**, and **Settings** cover the chat. The conversation stays mounted underneath, so the draft, the scroll position, and the keyboard focus are still there when you come back to Chats.
+
+**Knowledge** indexes local text files and linked folders for semantic retrieval. Choose an embedding model served by a saved endpoint in the Knowledge panel, then upload supported text/code files or link a folder by its full path on the Meridian machine. Linked folders are snapshots: use **Re-index** after files change. Hidden files, common secrets, and dependency/build folders are skipped; source files are never modified. The indexed passages and vectors stay in `data/meridian.sqlite`.
+
+**Use knowledge in chat** is off until enabled and saved. When enabled, Meridian searches matching indexed sources for relevant passages and adds them to new turns with their source paths. Existing chats are not rewritten. If retrieval fails, the chat shows a note and tells the model not to claim it searched the library. Re-index sources after changing the embedding endpoint or model. The endpoint must expose an OpenAI-compatible `POST /embeddings` route.
 
 `npm run dev` and `npm start` bind to `MERIDIAN_HOSTNAME` on port `43123`. The default is `0.0.0.0` (all interfaces); set a specific interface address in `.env.local` to restrict the bind. Do not forward port 43123 on your router. Tailscale is the access boundary, and the app has no login: anyone who can reach that address can use Meridian. The phone talks to Meridian. LM Studio still runs on the machine you configured in Settings.
 

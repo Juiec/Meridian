@@ -7,6 +7,7 @@ import {
 import { isAbortError, messageOf } from "@/lib/errors";
 import { streamCompletion, type ApiMessage, type CompletionDelta, type CompletionRequest } from "@/lib/lmstudio";
 import { readEntries } from "@/lib/memory";
+import { getKnowledgeSettings, knowledgeContext, searchKnowledge } from "@/lib/knowledge";
 import { CHAT_MESSAGE_MAX_CHARS } from "@/lib/paste-text";
 import { assembleSystemPrompt, skillsChangedNote } from "@/lib/prompt";
 import { getSettings } from "@/lib/settings";
@@ -427,6 +428,21 @@ export async function runTurn(input: {
   }
 
   const pending = input.replay ? null : findPendingQuestion(listMessages(input.sessionId));
+  let retrievedKnowledge: string | null = null;
+  if (!pending && getKnowledgeSettings().enabled && content) {
+    try {
+      retrievedKnowledge = knowledgeContext(await searchKnowledge(content, input.signal));
+    } catch (error) {
+      const detail = messageOf(error);
+      retrievedKnowledge = `# Knowledge base unavailable\nKnowledge search failed: ${detail}. Do not answer requests that depend on the knowledge base as if its sources were searched.`;
+      const note = insertMessage({
+        sessionId: input.sessionId,
+        role: "note",
+        content: `Knowledge search failed: ${detail}`,
+      });
+      input.emit({ type: "note", message: note });
+    }
+  }
   if (pending) {
     const answerText = content || "Look at the attached files.";
     const answered = askAnswerPayload(pending.options, answerText);
@@ -547,6 +563,7 @@ export async function runTurn(input: {
         role: "system",
         content: withPassInstructions(`${current.systemPrompt}\n\n${turnInstructions(current)}`, pass, forceText),
       },
+      ...(retrievedKnowledge ? [{ role: "system" as const, content: retrievedKnowledge }] : []),
       ...buildApiMessages(input.sessionId),
     ];
     if (forceText) {

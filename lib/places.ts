@@ -6,7 +6,7 @@ export function railShowsLabels(input: { pointerInside: boolean; dwellMs: number
   return input.pointerInside && input.dwellMs >= RAIL_LABEL_DELAY_MS;
 }
 
-export const PLACE_IDS = ["chats", "images", "travel", "desk", "settings"] as const;
+export const PLACE_IDS = ["chats", "images", "travel", "knowledge", "desk", "settings"] as const;
 
 export type PlaceId = (typeof PLACE_IDS)[number];
 
@@ -17,11 +17,12 @@ export function placeFromPathname(pathname: string): RoutedPlace | "other" {
   if (pathname === "/") return "chats";
   if (pathname === "/images") return "images";
   if (pathname === "/travel") return "travel";
+  if (pathname === "/knowledge") return "knowledge";
   if (pathname === "/settings") return "settings";
   return "other";
 }
 
-/** Image Studio, Travel Planner, and Settings paint over the mounted chat. */
+/** Non-chat destinations paint over the mounted chat. */
 export function coversChat(pathname: string): boolean {
   return placeFromPathname(pathname) !== "chats";
 }

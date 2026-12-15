@@ -15,6 +15,7 @@ describe("places rail", () => {
     expect(placeFromPathname("/")).toBe("chats");
     expect(placeFromPathname("/images")).toBe("images");
     expect(placeFromPathname("/travel")).toBe("travel");
+    expect(placeFromPathname("/knowledge")).toBe("knowledge");
     expect(placeFromPathname("/settings")).toBe("settings");
     expect(placeFromPathname("/nope")).toBe("other");
   });
@@ -23,6 +24,7 @@ describe("places rail", () => {
     expect(coversChat("/")).toBe(false);
     expect(coversChat("/images")).toBe(true);
     expect(coversChat("/travel")).toBe(true);
+    expect(coversChat("/knowledge")).toBe(true);
     expect(coversChat("/settings")).toBe(true);
   });
 
