@@ -1139,19 +1139,23 @@ function reduceFlight(current: Flight, event: AgentEvent): Flight {
   }
   if (event.type === "iteration") {
     const round = { n: event.n, max: event.max };
+    const parts = current.live?.parts ?? [];
     if (event.phase === "answer") {
       return {
         ...current,
         round,
         status: "Writing the answer",
-        live: { parts: current.live?.parts ?? [], status: "Writing" },
+        live: { parts: dropBlankThought(parts), status: "Writing" },
       };
     }
+    const last = parts[parts.length - 1];
+    const withThought =
+      event.n > 1 && last && last.kind !== "reasoning" ? [...parts, { kind: "reasoning" as const, text: "" }] : parts;
     return {
       ...current,
       round,
       status: "Thinking",
-      live: { parts: current.live?.parts ?? [], status: "Thinking" },
+      live: { parts: withThought, status: "Thinking" },
     };
   }
   if (event.type === "partial") {
@@ -1199,7 +1203,7 @@ function reduceFlight(current: Flight, event: AgentEvent): Flight {
   }
   if (event.type === "tool_call") {
     const label = `Running ${event.call.name}`;
-    const kept: LivePart[] = (current.live?.parts ?? []).flatMap((part): LivePart[] => {
+    const kept: LivePart[] = dropBlankThought(current.live?.parts ?? []).flatMap((part): LivePart[] => {
       if (part.kind !== "text") return [part];
       const prose = extractTextToolCalls(part.text).prose;
       return prose ? [{ ...part, text: prose }] : [];
@@ -1261,11 +1265,17 @@ function reduceFlight(current: Flight, event: AgentEvent): Flight {
   return current;
 }
 
+function dropBlankThought(parts: LivePart[]): LivePart[] {
+  const last = parts[parts.length - 1];
+  if (last?.kind === "reasoning" && !last.text.trim()) return parts.slice(0, -1);
+  return parts;
+}
+
 function appendText(
   current: { parts: LivePart[]; status: string } | null,
   text: string,
 ): { parts: LivePart[]; status: string } {
-  const parts = current?.parts ?? [];
+  const parts = dropBlankThought(current?.parts ?? []);
   const last = parts[parts.length - 1];
   if (last?.kind === "text") {
     return {

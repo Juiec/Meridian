@@ -7,7 +7,9 @@ import {
   assistantApiMessage,
   createThoughtSplitter,
   extractThinking,
+  carryThinking,
   foldReasoningBlocks,
+  freshThinking,
   mergeReasoningDelta,
   passReasoningTokens,
   reasoningInOpenRound,
@@ -165,5 +167,19 @@ describe("reasoning blocks", () => {
       short,
       "A different plan about the map and the weather.",
     ]);
+  });
+
+  it("keeps only the new sentences when a later pass continues the earlier thought", () => {
+    const short = "I should read the file and report what it says to the user.";
+    const later = `${short}\n\nThen I should answer.`;
+    expect(freshThinking(null, short)).toBe(short);
+    expect(freshThinking(short, short)).toBeNull();
+    expect(freshThinking(short, later)).toBe("Then I should answer.");
+    expect(freshThinking(later, short)).toBeNull();
+    expect(freshThinking(short, "A different plan about the map and the weather.")).toBe(
+      "A different plan about the map and the weather.",
+    );
+    expect(carryThinking(short, later)).toBe(later);
+    expect(carryThinking(later, short)).toBe(later);
   });
 });

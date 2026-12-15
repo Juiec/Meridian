@@ -84,8 +84,9 @@ describe("groupMessages", () => {
     }
   });
 
-  it("keeps each pass of thinking and folds a near copy into the longer one", () => {
+  it("places a later thought after the finished tasks", () => {
     const short = "I should read the file and report what it says to the user.";
+    const later = `${short} Then answer.`;
     const items = groupMessages([
       message({ id: "u", seq: 1, role: "user", content: "Read it" }),
       message({
@@ -96,10 +97,12 @@ describe("groupMessages", () => {
         toolCalls: [{ id: "c1", name: "workspace_read", arguments: "{}" }],
       }),
       message({ id: "t", seq: 3, role: "tool", toolCallId: "c1", toolName: "workspace_read", content: "body" }),
-      message({ id: "a2", seq: 4, role: "assistant", reasoning: `${short} Then answer.`, content: "Done." }),
+      message({ id: "a2", seq: 4, role: "assistant", reasoning: later, content: "Done." }),
     ]);
     expect(items[1]?.kind).toBe("assistant");
     if (items[1]?.kind !== "assistant") return;
-    expect(items[1].reasoning).toEqual([`${short} Then answer.`]);
+    expect(items[1].parts.map((part) => part.kind)).toEqual(["reasoning", "tool", "reasoning", "text"]);
+    expect(items[1].parts[0]).toEqual({ kind: "reasoning", text: short });
+    expect(items[1].parts[2]).toEqual({ kind: "reasoning", text: later });
   });
 });

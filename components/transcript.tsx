@@ -9,6 +9,7 @@ import { LiveThinkingText } from "@/components/ui/binary-text";
 import { Button } from "@/components/ui/button";
 import { CONTEXT_CLEANED_PREFIX } from "@/lib/context-usage";
 import { groupMessages, type ToolPart, type TranscriptItem } from "@/lib/group-messages";
+import { carryThinking, freshThinking } from "@/lib/reasoning";
 import type { StoredMessage } from "@/lib/types";
 import { foldToolSteps, type StepPart } from "@/lib/work-log";
 import { cn } from "cn";
@@ -267,12 +268,9 @@ function TranscriptEntry({
     return <p className="text-center text-xs tracking-wide text-muted-foreground">{item.content.split("\n")[0]}</p>;
   }
   const parts = item.parts.filter((part) => !isOpenQuestion(part, pendingToolCallId));
-  if (item.reasoning.length === 0 && parts.length === 0) return null;
+  if (parts.length === 0) return null;
   return (
     <article className="max-w-[46rem] space-y-3 text-[15px]">
-      {item.reasoning.map((block, index) => (
-        <Thinking key={`${item.id}-think-${index}`} text={block} />
-      ))}
       <TurnParts parts={parts} onConfirmImage={onConfirmImage} />
     </article>
   );
@@ -382,6 +380,7 @@ function TurnParts({
   thinkingKey?: string;
 }) {
   const blocks = foldToolSteps(parts);
+  const thoughts = shownThoughts(blocks);
   return (
     <>
       {blocks.map((block, index) => {
@@ -398,10 +397,13 @@ function TurnParts({
         }
         const part = block.part;
         if (part.kind === "reasoning") {
+          const shown = thoughts[index] ?? null;
+          const active = streaming && index === blocks.length - 1;
+          if (shown === null && !active) return null;
           return (
             <Thinking
               key={`reason-${index}`}
-              text={part.text}
+              text={shown ?? ""}
               streaming={streaming}
               detail={detail}
               onceKey={thinkingKey}
@@ -419,6 +421,20 @@ function TurnParts({
       })}
     </>
   );
+}
+
+function shownThoughts(blocks: ReturnType<typeof foldToolSteps>): Array<string | null> {
+  const shown: Array<string | null> = [];
+  let carried: string | null = null;
+  for (const block of blocks) {
+    if (block.kind !== "item" || block.part.kind !== "reasoning") {
+      shown.push(null);
+      continue;
+    }
+    shown.push(freshThinking(carried, block.part.text));
+    carried = carryThinking(carried, block.part.text);
+  }
+  return shown;
 }
 
 function WorkLog({

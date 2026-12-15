@@ -226,6 +226,41 @@ export function foldReasoningBlocks(blocks: string[], next: string): string[] {
   return [...blocks.slice(0, -1), kept];
 }
 
+/**
+ * The part of a later thought that is not already on screen.
+ * A pass that only restates the previous thought adds nothing.
+ * A pass that continues it contributes the new sentences.
+ */
+export function freshThinking(previous: string | null, incoming: string): string | null {
+  const text = incoming.trim();
+  if (!text) return null;
+  if (!previous?.trim()) return text;
+  const prev = normalize(previous);
+  const next = normalize(text);
+  if (!next || prev.startsWith(next)) return null;
+  if (!next.startsWith(prev)) return text;
+  const rest = next.slice(prev.length).trim();
+  if (!rest) return null;
+  const pattern = rest
+    .split(" ")
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("\\s+");
+  const found = new RegExp(pattern, "i").exec(text);
+  if (!found || found.index === undefined) return rest;
+  return text.slice(found.index).trim();
+}
+
+/** The full thought the next pass should be compared against. */
+export function carryThinking(previous: string | null, incoming: string): string | null {
+  const text = incoming.trim();
+  if (!text) return previous;
+  if (!previous?.trim()) return text;
+  const prev = normalize(previous);
+  const next = normalize(text);
+  if (next.startsWith(prev) || prev.startsWith(next)) return next.length >= prev.length ? text : previous;
+  return text;
+}
+
 /** Tool-call steps in the current user turn keep reasoning_content. Older turns omit it. */
 export function reasoningInOpenRound(messages: HistoryMessage[], index: number): boolean {
   const message = messages[index];

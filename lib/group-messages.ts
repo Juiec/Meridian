@@ -19,6 +19,8 @@ export type ToolPart = {
   finishedAt?: number;
 };
 
+export type AssistantPart = { kind: "text"; text: string } | { kind: "reasoning"; text: string } | ToolPart;
+
 export type TranscriptItem =
   | {
       kind: "user";
@@ -30,8 +32,7 @@ export type TranscriptItem =
   | {
       kind: "assistant";
       id: string;
-      reasoning: string[];
-      parts: Array<{ kind: "text"; text: string } | ToolPart>;
+      parts: AssistantPart[];
     };
 
 export function groupMessages(messages: StoredMessage[]): TranscriptItem[] {
@@ -39,7 +40,7 @@ export function groupMessages(messages: StoredMessage[]): TranscriptItem[] {
   let current: Extract<TranscriptItem, { kind: "assistant" }> | null = null;
 
   const flush = () => {
-    if (current && (current.parts.length > 0 || current.reasoning.length > 0)) items.push(current);
+    if (current && current.parts.length > 0) items.push(current);
     current = null;
   };
 
@@ -64,10 +65,10 @@ export function groupMessages(messages: StoredMessage[]): TranscriptItem[] {
       continue;
     }
     if (!current) {
-      current = { kind: "assistant", id: message.id, reasoning: [], parts: [] };
+      current = { kind: "assistant", id: message.id, parts: [] };
     }
     if (message.role === "assistant") {
-      if (message.reasoning) current.reasoning = foldReasoningBlocks(current.reasoning, message.reasoning);
+      pushReasoning(current.parts, message.reasoning);
       if (message.content.trim()) current.parts.push({ kind: "text", text: message.content });
       for (const call of message.toolCalls ?? []) {
         current.parts.push(toolPart(call, message.createdAt));
@@ -97,6 +98,22 @@ export function groupMessages(messages: StoredMessage[]): TranscriptItem[] {
   }
   flush();
   return items;
+}
+
+/** Keep a later thought after the tasks that already finished, and fold only a restatement that is still adjacent. */
+function pushReasoning(parts: AssistantPart[], reasoning: string | null): void {
+  const incoming = reasoning?.trim() ?? "";
+  if (!incoming) return;
+  const last = parts[parts.length - 1];
+  if (last?.kind === "reasoning") {
+    const folded = foldReasoningBlocks([last.text], incoming);
+    const kept = folded[0];
+    if (folded.length === 1 && kept) {
+      parts[parts.length - 1] = { kind: "reasoning", text: kept };
+      return;
+    }
+  }
+  parts.push({ kind: "reasoning", text: incoming });
 }
 
 function toolPart(call: ToolCallRecord, startedAt: number): ToolPart {
